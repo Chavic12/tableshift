@@ -3,6 +3,7 @@ pub mod completion;
 pub mod db;
 pub mod explain;
 pub mod export;
+pub mod guard;
 pub mod history;
 pub mod import;
 pub mod json_view;

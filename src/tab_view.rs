@@ -83,6 +83,8 @@ pub struct TabContext {
     pub connection: String,
     /// Tables and columns for autocompletion, filled once the schema loads.
     pub schema: Rc<RefCell<SchemaIndex>>,
+    /// Staging or production: saving, writing SQL and imports ask first.
+    pub guard: Option<tableshift::store::Environment>,
 }
 
 /// A CSV file picked for import, shown as a preview until imported or cancelled.
@@ -151,6 +153,8 @@ enum Mode {
 /// One tab: a SQL editor plus a grid showing either a browsed table or query results.
 pub struct TabView {
     pool: PgPool,
+    /// Staging or production connection: writes ask for confirmation first.
+    guard: Option<tableshift::store::Environment>,
     /// Connection label recorded in the query history (never a password).
     connection: String,
     title: SharedString,
@@ -204,6 +208,7 @@ impl TabView {
             pool,
             connection,
             schema,
+            guard,
         } = ctx;
         let editor = cx.new(|cx| {
             let mut editor = EditorState::new(window, cx)
@@ -225,6 +230,7 @@ impl TabView {
         });
         Self {
             pool,
+            guard,
             connection,
             title,
             table: None,
@@ -463,6 +469,22 @@ impl TabView {
     }
 
     /// COPY the previewed file into the table, in one transaction.
+    /// Import, after a confirmation on a staging or production connection.
+    fn confirm_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(import), Some(table)) = (&self.import, &self.table) else {
+            return;
+        };
+        let detail = format!(
+            "{} rows from {} into {}, in one transaction.",
+            tableshift::db::format_count(import.csv.row_count as u64),
+            import.file_name,
+            table.name
+        );
+        self.confirm_guarded("Import", detail, "Import", window, cx, |this, _, cx| {
+            this.run_import(cx)
+        });
+    }
+
     fn run_import(&mut self, cx: &mut Context<Self>) {
         let (Some(import), Some(table)) = (self.import.as_mut(), self.table.clone()) else {
             return;
@@ -699,7 +721,9 @@ impl TabView {
                                     || duplicated
                                     || import.csv.row_count == 0,
                             )
-                            .on_click(cx.listener(|this, _, _, cx| this.run_import(cx))),
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.confirm_import(window, cx)),
+                            ),
                     ),
             )
             .into_any_element()
@@ -1625,11 +1649,24 @@ impl TabView {
             self.save_query(window, cx);
             return;
         }
-        // Let the save result replace any earlier "save or discard first" warning.
-        self.query_message = None;
-        if let Some(rows) = &self.rows {
+        let (Some(rows), Some(table)) = (self.rows.clone(), self.table.clone()) else {
+            return;
+        };
+        // A cell still being typed into is part of what gets saved, so count it.
+        rows.update(cx, |state, cx| state.delegate_mut().commit_active_edit(cx));
+        let (updated, inserted, deleted) = rows.read(cx).delegate().pending_breakdown();
+        if updated + inserted + deleted == 0 {
+            // Nothing to confirm; the delegate reports it as before.
+            self.query_message = None;
             rows.update(cx, |state, cx| state.delegate_mut().save(cx));
+            return;
         }
+        let summary = tableshift::guard::save_summary(updated, inserted, deleted, &table.name);
+        self.confirm_guarded("Save", summary, "Save", window, cx, move |this, _, cx| {
+            // Let the save result replace any earlier "save or discard first" warning.
+            this.query_message = None;
+            rows.update(cx, |state, cx| state.delegate_mut().save(cx));
+        });
     }
 
     /// Stop the running query on the server; its result arrives as "Query cancelled.".
@@ -1754,6 +1791,66 @@ impl TabView {
         // A new run replaces any plan on screen with its results.
         self.plan = None;
         if self.running || sql.trim().is_empty() || self.block_on_pending(cx) {
+            return;
+        }
+        let needs_confirmation = self
+            .guard
+            .and_then(|_| tableshift::guard::modifying_statement(&sql));
+        match needs_confirmation {
+            Some(statement) => self.confirm_guarded(
+                "Run",
+                statement,
+                "Run",
+                window,
+                cx,
+                move |this, window, cx| this.start_query(sql, scope, window, cx),
+            ),
+            None => self.start_query(sql, scope, window, cx),
+        }
+    }
+
+    /// On a staging or production connection, show a warning dialog ("<verb> on
+    /// PRODUCTION?") and run `then` only when the user confirms; elsewhere run it at once.
+    fn confirm_guarded(
+        &mut self,
+        verb: &str,
+        detail: String,
+        button: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let Some(environment) = self.guard else {
+            then(self, window, cx);
+            return;
+        };
+        let title = format!("{verb} on {}?", environment.label().to_uppercase());
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &title,
+            Some(&detail),
+            &[button, "Cancel"],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            if answer.await == Ok(0) {
+                this.update_in(cx, |this, window, cx| then(this, window, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    /// Run `sql` from the editor; checks and any confirmation are done by the caller.
+    fn start_query(
+        &mut self,
+        sql: String,
+        scope: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // A confirmation dialog may have been open while another run started.
+        if self.running {
             return;
         }
         self.run_scope = scope;

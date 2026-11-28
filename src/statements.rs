@@ -27,9 +27,16 @@ fn dollar_tag(bytes: &[u8], i: usize) -> Option<(usize, &[u8])> {
     None
 }
 
+/// Whether the `'` at `i` opens an escape string: `E'…'`, where the `E` is not the end
+/// of a longer word.
+fn is_escape_string(bytes: &[u8], i: usize) -> bool {
+    let word_char = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    i >= 1 && matches!(bytes[i - 1], b'e' | b'E') && (i < 2 || !word_char(bytes[i - 2]))
+}
+
 /// Index just past the end of the quoted/commented/dollar-quoted run starting at `i`,
 /// or `None` if `i` does not start one.
-fn skip_special(bytes: &[u8], i: usize) -> Option<usize> {
+pub(crate) fn skip_special(bytes: &[u8], i: usize) -> Option<usize> {
     let find = |from: usize, needle: &[u8]| {
         bytes[from..]
             .windows(needle.len())
@@ -44,6 +51,19 @@ fn skip_special(bytes: &[u8], i: usize) -> Option<usize> {
                 .map_or(bytes.len(), |p| i + p),
         ),
         b'/' if bytes.get(i + 1) == Some(&b'*') => Some(find(i + 2, b"*/").unwrap_or(bytes.len())),
+        b'\'' if is_escape_string(bytes, i) => {
+            // E'…': a backslash escapes the next character, so \' does not close it.
+            let mut j = i + 1;
+            while j < bytes.len() {
+                match bytes[j] {
+                    b'\\' => j += 2,
+                    b'\'' if bytes.get(j + 1) == Some(&b'\'') => j += 2,
+                    b'\'' => return Some(j + 1),
+                    _ => j += 1,
+                }
+            }
+            Some(bytes.len())
+        }
         quote @ (b'\'' | b'"') => {
             // A doubled quote inside closes and reopens the run, which ends in the same place.
             Some(

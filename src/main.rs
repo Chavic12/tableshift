@@ -117,6 +117,8 @@ struct Disconnect;
 /// The connected workspace: table list on the left, tabs on the right.
 struct TableShift {
     label: String,
+    /// Staging or production: tabs ask before writing.
+    guard: Option<tableshift::store::Environment>,
     pool: PgPool,
     status: Status,
     /// Table tabs are keyed by table so a table opens at most once; query tabs have no key.
@@ -150,7 +152,13 @@ struct TableShift {
 }
 
 impl TableShift {
-    fn new(pool: PgPool, label: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        pool: PgPool,
+        label: String,
+        guard: Option<tableshift::store::Environment>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let table_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter"));
         let table_filter_subscription =
             cx.subscribe(&table_filter, |_, _, event: &InputEvent, cx| {
@@ -162,6 +170,7 @@ impl TableShift {
             table_filter,
             _table_filter_subscription: table_filter_subscription,
             label,
+            guard,
             pool,
             status: Status::Connecting,
             tabs: TabList::new(),
@@ -388,6 +397,7 @@ impl TableShift {
             pool: self.pool.clone(),
             connection: self.label.clone(),
             schema: self.schema.clone(),
+            guard: self.guard,
         }
     }
 
@@ -1164,7 +1174,10 @@ impl Root {
             })
             .and_then(|saved| saved.environment);
         self.settings = settings;
-        let workspace = cx.new(|cx| TableShift::new(pool, label, window, cx));
+        let guard = self
+            .environment
+            .filter(|environment| environment.is_risky());
+        let workspace = cx.new(|cx| TableShift::new(pool, label, guard, window, cx));
         self._subscription =
             Some(
                 cx.subscribe_in(&workspace, window, |this, _, _: &Disconnect, window, cx| {

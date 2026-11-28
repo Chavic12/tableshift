@@ -980,6 +980,11 @@ pub async fn explain_query(
     sql: &str,
 ) -> Result<crate::explain::Explain, String> {
     use sqlx::Connection as _;
+    // Several statements would run as one batch, and a COMMIT among them would end the
+    // transaction that keeps EXPLAIN ANALYZE from changing anything.
+    if crate::statements::statement_ranges(sql).len() > 1 {
+        return Err("EXPLAIN runs one statement at a time: select just one".into());
+    }
     let statement = sql.trim().trim_end_matches(';').trim_end();
     let mut tx = conn
         .begin()

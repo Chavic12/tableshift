@@ -207,6 +207,27 @@ impl RowsDelegate {
         }
     }
 
+    /// Rows to update, insert and delete on save.
+    pub fn pending_breakdown(&self) -> (usize, usize, usize) {
+        let updated: std::collections::BTreeSet<usize> = self
+            .pending
+            .keys()
+            .map(|(row_ix, _)| *row_ix)
+            .filter(|row_ix| !self.is_new(*row_ix) && !self.deleted.contains(row_ix))
+            .collect();
+        let deleted = self
+            .deleted
+            .iter()
+            .filter(|row_ix| !self.is_new(**row_ix))
+            .count();
+        let inserted = self.new_rows_from.map_or(0, |from| {
+            (from..self.rows.len())
+                .filter(|row_ix| !self.deleted.contains(row_ix))
+                .count()
+        });
+        (updated.len(), inserted, deleted)
+    }
+
     /// Unsaved changes: edited cells of kept rows, deleted rows, and added rows.
     pub fn pending_count(&self) -> usize {
         let edited = self
@@ -1052,6 +1073,11 @@ impl RowsDelegate {
             self.notice = None;
             cx.notify();
         }
+    }
+
+    /// Keep the cell being typed into as a pending change, as Enter does.
+    pub fn commit_active_edit(&mut self, cx: &mut Context<TableState<Self>>) {
+        self.commit_edit(cx);
     }
 
     fn commit_edit(&mut self, cx: &mut Context<TableState<Self>>) {

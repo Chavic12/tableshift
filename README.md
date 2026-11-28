@@ -56,7 +56,7 @@ With [Homebrew](https://brew.sh):
 brew install chavic12/tap/tableshift
 ```
 
-Homebrew builds it from source, so the first install takes a few minutes. Then run:
+Homebrew downloads a prebuilt binary for Apple Silicon or Intel. Then run:
 
 ```sh
 tableshift

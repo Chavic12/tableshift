@@ -116,6 +116,30 @@ mod database {
     }
 
     #[tokio::test]
+    async fn explain_refuses_several_statements_so_a_commit_cannot_escape_the_rollback() {
+        // No outer transaction: a COMMIT here would really commit.
+        let mut conn = PgConnection::connect(&database_url()).await.unwrap();
+        sqlx::query("CREATE TEMP TABLE explain_c (v int)")
+            .execute(&mut conn)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO explain_c VALUES (1)")
+            .execute(&mut conn)
+            .await
+            .unwrap();
+
+        let err = explain_query(&mut conn, "UPDATE explain_c SET v = 2; COMMIT")
+            .await
+            .unwrap_err();
+        assert_eq!(err, "EXPLAIN runs one statement at a time: select just one");
+        let v: i32 = sqlx::query_scalar("SELECT v FROM explain_c")
+            .fetch_one(&mut conn)
+            .await
+            .unwrap();
+        assert_eq!(v, 1);
+    }
+
+    #[tokio::test]
     async fn statements_that_cannot_be_explained_report_the_error() {
         let mut conn = PgConnection::connect(&database_url()).await.unwrap();
         let err = explain_query(&mut conn, "CREATE TABLE nope (id int)")

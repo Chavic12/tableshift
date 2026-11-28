@@ -79,3 +79,29 @@ fn unicode_text_keeps_byte_ranges_valid() {
         Some((1, "select 'é';".into()))
     );
 }
+
+#[test]
+fn backslash_escapes_only_count_in_e_strings() {
+    // E'…' strings escape quotes with a backslash; a hidden statement must still split.
+    assert_eq!(
+        texts(r"SELECT * FROM t WHERE name = E'O\'Brien'; DELETE FROM t WHERE id = 3;"),
+        [
+            r"SELECT * FROM t WHERE name = E'O\'Brien';",
+            "DELETE FROM t WHERE id = 3;"
+        ]
+    );
+    assert_eq!(
+        texts(r"SELECT e'a\\'; SELECT 2"),
+        [r"SELECT e'a\\';", "SELECT 2"]
+    );
+    // In a standard string a backslash is just a character.
+    assert_eq!(
+        texts(r"SELECT 'C:\'; SELECT 2"),
+        [r"SELECT 'C:\';", "SELECT 2"]
+    );
+    // An identifier ending in e is not an E-string prefix.
+    assert_eq!(
+        texts(r"SELECT name FROM some WHERE code='\'; SELECT 2"),
+        [r"SELECT name FROM some WHERE code='\';", "SELECT 2"]
+    );
+}
