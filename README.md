@@ -8,6 +8,8 @@ A fast, minimal PostgreSQL client for macOS, written in Rust with [GPUI](https:/
 Native rendering, keyboard first, and careful with your data: edits are staged, reviewed and
 saved in one transaction.
 
+![tableshift showing the stock table of a local database, with the details panel open](docs/screenshot.png)
+
 ## Contents
 
 - [Features](#features)
