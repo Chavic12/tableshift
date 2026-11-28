@@ -26,10 +26,16 @@ fn null_is_an_empty_field_and_empty_text_is_quoted() {
 fn write_csv_adds_a_bom_header_and_crlf_lines() {
     let mut out = Vec::new();
     let columns = vec!["id".to_string(), "name, full".to_string()];
-    let rows = vec![vec![Some("1".to_string()), None], vec![Some("2".to_string()), Some("x".to_string())]];
+    let rows = vec![
+        vec![Some("1".to_string()), None],
+        vec![Some("2".to_string()), Some("x".to_string())],
+    ];
     write_csv(&mut out, &columns, &rows).unwrap();
     // The UTF-8 byte order mark makes Excel read accents correctly.
-    assert_eq!(String::from_utf8(out).unwrap(), "\u{feff}id,\"name, full\"\r\n1,\r\n2,x\r\n");
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "\u{feff}id,\"name, full\"\r\n1,\r\n2,x\r\n"
+    );
 }
 
 fn database_url() -> String {
@@ -47,17 +53,29 @@ async fn exports_every_row_of_the_view_across_pages() {
         "UPDATE tableshift_test.items SET name = 'a, \"quoted\" one' WHERE id = 3",
         "UPDATE tableshift_test.items SET name = NULL WHERE id = 6",
     ] {
-        sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&mut *tx).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
     }
-    let table = TableRef { schema: "tableshift_test".into(), name: "items".into() };
+    let table = TableRef {
+        schema: "tableshift_test".into(),
+        name: "items".into(),
+    };
     // qty = 0 keeps ids 3, 6, …, 24 (8 rows); descending id; pages of 3 force several round trips.
     let view = RowView {
         sort: Some(("id".into(), SortOrder::Descending)),
-        filters: vec![Filter { column: "qty".into(), op: FilterOp::Equals, value: "0".into() }],
+        filters: vec![Filter {
+            column: "qty".into(),
+            op: FilterOp::Equals,
+            value: "0".into(),
+        }],
     };
 
     let mut out = Vec::new();
-    let count = export_table_csv(&mut tx, &table, &view, 3, &mut out).await.unwrap();
+    let count = export_table_csv(&mut tx, &table, &view, 3, &mut out)
+        .await
+        .unwrap();
 
     assert_eq!(count, 8);
     let text = String::from_utf8(out).unwrap();
@@ -82,7 +100,13 @@ async fn exports_every_row_of_the_view_across_pages() {
 #[test]
 fn a_row_copies_as_tab_separated_values() {
     use tableshift::export::row_to_tsv;
-    let row = vec![Some("1".to_string()), None, Some("a\tb".to_string()), Some("two\nlines".to_string()), Some("plain".to_string())];
+    let row = vec![
+        Some("1".to_string()),
+        None,
+        Some("a\tb".to_string()),
+        Some("two\nlines".to_string()),
+        Some("plain".to_string()),
+    ];
     // NULL is an empty field; values with tabs, quotes or line breaks are quoted.
     assert_eq!(row_to_tsv(&row), "1\t\t\"a\tb\"\t\"two\nlines\"\tplain");
 }

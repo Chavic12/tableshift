@@ -47,8 +47,12 @@ pub enum Environment {
 }
 
 impl Environment {
-    pub const ALL: [Environment; 4] =
-        [Environment::Local, Environment::Development, Environment::Staging, Environment::Production];
+    pub const ALL: [Environment; 4] = [
+        Environment::Local,
+        Environment::Development,
+        Environment::Staging,
+        Environment::Production,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -76,7 +80,8 @@ impl SavedConnection {
                 value => value,
             }
         }
-        or_default(&self.host, "localhost").eq_ignore_ascii_case(or_default(&settings.host, "localhost"))
+        or_default(&self.host, "localhost")
+            .eq_ignore_ascii_case(or_default(&settings.host, "localhost"))
             && or_default(&self.port, "5432") == or_default(&settings.port, "5432")
             && self.user.trim() == settings.user.trim()
             && self.database.trim() == settings.database.trim()
@@ -102,7 +107,9 @@ impl ConfigFile {
 
     /// `~/Library/Application Support/tableshift/config.json` on macOS.
     pub fn default_location() -> Option<Self> {
-        Some(Self::at(dirs::config_dir()?.join("tableshift").join("config.json")))
+        Some(Self::at(
+            dirs::config_dir()?.join("tableshift").join("config.json"),
+        ))
     }
 
     fn load(&self) -> Result<AppConfig, String> {
@@ -163,7 +170,10 @@ impl SecretStore for MemorySecrets {
         Ok(self.0.lock().unwrap().get(id).cloned())
     }
     fn set(&self, id: &str, secret: &str) -> Result<(), String> {
-        self.0.lock().unwrap().insert(id.to_string(), secret.to_string());
+        self.0
+            .lock()
+            .unwrap()
+            .insert(id.to_string(), secret.to_string());
         Ok(())
     }
     fn delete(&self, id: &str) -> Result<(), String> {
@@ -190,7 +200,9 @@ impl SecretStore for KeychainSecrets {
         }
     }
     fn set(&self, id: &str, secret: &str) -> Result<(), String> {
-        Self::entry(id)?.set_password(secret).map_err(|err| format!("keychain: {err}"))
+        Self::entry(id)?
+            .set_password(secret)
+            .map_err(|err| format!("keychain: {err}"))
     }
     fn delete(&self, id: &str) -> Result<(), String> {
         match Self::entry(id)?.delete_credential() {
@@ -258,7 +270,11 @@ impl<S: SecretStore> Store<S> {
             self.secrets.set(&id, &settings.password)?;
         }
 
-        match config.connections.iter_mut().find(|existing| existing.id == id) {
+        match config
+            .connections
+            .iter_mut()
+            .find(|existing| existing.id == id)
+        {
             Some(existing) => *existing = saved.clone(),
             None => config.connections.push(saved.clone()),
         }
@@ -292,6 +308,9 @@ impl<S: SecretStore> Store<S> {
 }
 
 fn new_id() -> String {
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
     format!("conn-{nanos:x}")
 }

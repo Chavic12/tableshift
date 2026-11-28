@@ -27,7 +27,9 @@ impl SavedQueriesFile {
 
     /// `~/Library/Application Support/tableshift/queries.json` on macOS.
     pub fn default_location() -> Option<Self> {
-        Some(Self::at(dirs::config_dir()?.join("tableshift").join("queries.json")))
+        Some(Self::at(
+            dirs::config_dir()?.join("tableshift").join("queries.json"),
+        ))
     }
 
     fn load(&self) -> Result<Vec<SavedQuery>, String> {
@@ -46,7 +48,11 @@ impl SavedQueriesFile {
 
     /// Queries of one connection, by name ignoring case.
     pub fn list(&self, connection: &str) -> Result<Vec<SavedQuery>, String> {
-        let mut queries: Vec<SavedQuery> = self.load()?.into_iter().filter(|q| q.connection == connection).collect();
+        let mut queries: Vec<SavedQuery> = self
+            .load()?
+            .into_iter()
+            .filter(|q| q.connection == connection)
+            .collect();
         queries.sort_by_key(|q| q.name.to_lowercase());
         Ok(queries)
     }
@@ -59,13 +65,19 @@ impl SavedQueriesFile {
             return Err("Name is required".into());
         }
         let mut queries = self.load()?;
-        let saved = match queries.iter_mut().find(|q| q.connection == connection && q.name == name) {
+        let saved = match queries
+            .iter_mut()
+            .find(|q| q.connection == connection && q.name == name)
+        {
             Some(existing) => {
                 existing.sql = sql.to_string();
                 existing.clone()
             }
             None => {
-                let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
+                let nanos = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_nanos())
+                    .unwrap_or_default();
                 let query = SavedQuery {
                     id: format!("query-{nanos:x}"),
                     connection: connection.to_string(),

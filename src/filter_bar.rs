@@ -3,7 +3,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::select::{Select, SelectState};
 use gpui_kit::component::table::TableState;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon, IndexPath, Sizable as _};
+use gpui_kit::component::{ActiveTheme as _, Icon, IndexPath, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use tableshift::db::{Filter, FilterOp};
@@ -32,33 +32,65 @@ pub struct FilterBar {
 }
 
 impl FilterBar {
-    pub fn new(rows: Entity<TableState<RowsDelegate>>, _: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        rows: Entity<TableState<RowsDelegate>>,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         // Column names arrive with the first page.
         let subscription = cx.observe(&rows, |_, _, cx| cx.notify());
-        Self { rows, names: Vec::new(), conditions: Vec::new(), to_show: None, _subscription: subscription }
+        Self {
+            rows,
+            names: Vec::new(),
+            conditions: Vec::new(),
+            to_show: None,
+            _subscription: subscription,
+        }
     }
 
-    fn make_condition(&self, filter: Option<&Filter>, window: &mut Window, cx: &mut Context<Self>) -> Condition {
+    fn make_condition(
+        &self,
+        filter: Option<&Filter>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Condition {
         let column_ix = filter
             .and_then(|f| self.names.iter().position(|n| n.as_ref() == f.column))
             .unwrap_or(0);
-        let op_ix = filter.and_then(|f| FilterOp::ALL.iter().position(|op| *op == f.op)).unwrap_or(0);
+        let op_ix = filter
+            .and_then(|f| FilterOp::ALL.iter().position(|op| *op == f.op))
+            .unwrap_or(0);
         let names = self.names.clone();
-        let column = cx.new(|cx| SelectState::new(names, Some(IndexPath::new(column_ix)), window, cx));
+        let column =
+            cx.new(|cx| SelectState::new(names, Some(IndexPath::new(column_ix)), window, cx));
         let labels: Vec<SharedString> = FilterOp::ALL.iter().map(|op| op.label().into()).collect();
         let op = cx.new(|cx| SelectState::new(labels, Some(IndexPath::new(op_ix)), window, cx));
         let text = filter.map(|f| f.value.clone()).unwrap_or_default();
-        let value = cx.new(|cx| InputState::new(window, cx).placeholder("value").default_value(text));
+        let value = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("value")
+                .default_value(text)
+        });
         let subscription = cx.subscribe_in(&value, window, |this, _, event, _, cx| {
             if let InputEvent::PressEnter { .. } = event {
                 this.apply(cx);
             }
         });
-        Condition { column, op, value, _subscription: subscription }
+        Condition {
+            column,
+            op,
+            value,
+            _subscription: subscription,
+        }
     }
 
     fn selected_op(condition: &Condition, cx: &App) -> FilterOp {
-        let ix = condition.op.read(cx).selected_index(cx).map(|ix| ix.row).unwrap_or(0);
+        let ix = condition
+            .op
+            .read(cx)
+            .selected_index(cx)
+            .map(|ix| ix.row)
+            .unwrap_or(0);
         FilterOp::ALL.get(ix).copied().unwrap_or(FilterOp::Equals)
     }
 
@@ -92,11 +124,15 @@ impl FilterBar {
                 Filter::from_input(&column, Self::selected_op(c, cx), &value)
             })
             .collect();
-        self.rows.update(cx, |state, cx| state.delegate_mut().set_filters(filters, cx));
+        self.rows.update(cx, |state, cx| {
+            state.delegate_mut().set_filters(filters, cx)
+        });
     }
 
     fn clear(&mut self, cx: &mut Context<Self>) {
-        let cleared = self.rows.update(cx, |state, cx| state.delegate_mut().set_filters(Vec::new(), cx));
+        let cleared = self.rows.update(cx, |state, cx| {
+            state.delegate_mut().set_filters(Vec::new(), cx)
+        });
         if cleared {
             // Back to a single blank condition, rebuilt on render.
             self.conditions.clear();
@@ -104,7 +140,13 @@ impl FilterBar {
         cx.notify();
     }
 
-    fn render_condition(&self, ix: usize, condition: &Condition, active: usize, cx: &mut Context<Self>) -> AnyElement {
+    fn render_condition(
+        &self,
+        ix: usize,
+        condition: &Condition,
+        active: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let takes_value = Self::selected_op(condition, cx).takes_value();
         let many = self.conditions.len() > 1;
@@ -118,7 +160,11 @@ impl FilterBar {
                     .text_color(muted)
                     .child(if ix == 0 { "Filter" } else { "and" }),
             )
-            .child(div().w(px(200.)).child(Select::new(&condition.column).small()))
+            .child(
+                div()
+                    .w(px(200.))
+                    .child(Select::new(&condition.column).small()),
+            )
             .child(div().w(px(130.)).child(Select::new(&condition.op).small()))
             .child(if takes_value {
                 div().flex_1().child(Input::new(&condition.value).small())
@@ -142,10 +188,17 @@ impl FilterBar {
                         .xsmall()
                         .icon(Icon::new(IconName::Plus))
                         .tooltip("Add condition (AND)")
-                        .on_click(cx.listener(|this, _, window, cx| this.add_condition(window, cx))),
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.add_condition(window, cx)),
+                        ),
                 )
                 .when(active > 0, |el| {
-                    el.child(div().text_xs().text_color(cx.theme().primary).child(format!("{active} active")))
+                    el.child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().primary)
+                            .child(format!("{active} active")),
+                    )
                 })
                 .child(
                     Button::new("apply-filter")
@@ -170,12 +223,22 @@ impl FilterBar {
 impl Render for FilterBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.names.is_empty() {
-            self.names = self.rows.read(cx).delegate().column_names().iter().map(|n| n.clone().into()).collect();
+            self.names = self
+                .rows
+                .read(cx)
+                .delegate()
+                .column_names()
+                .iter()
+                .map(|n| n.clone().into())
+                .collect();
         }
         if !self.names.is_empty() {
             // Conditions applied from elsewhere replace the rows; otherwise keep at least one.
             if let Some(filters) = self.to_show.take() {
-                self.conditions = filters.iter().map(|f| self.make_condition(Some(f), window, cx)).collect();
+                self.conditions = filters
+                    .iter()
+                    .map(|f| self.make_condition(Some(f), window, cx))
+                    .collect();
             }
             if self.conditions.is_empty() {
                 let condition = self.make_condition(None, window, cx);

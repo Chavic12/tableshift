@@ -17,17 +17,48 @@ fn a_plain_click_selects_only_that_row() {
 
 #[test]
 fn cmd_click_adds_and_removes_rows() {
-    assert_eq!(select(&[(2, ClickKind::Plain), (5, ClickKind::Toggle), (0, ClickKind::Toggle)]), [0, 2, 5]);
-    assert_eq!(select(&[(2, ClickKind::Plain), (5, ClickKind::Toggle), (2, ClickKind::Toggle)]), [5]);
+    assert_eq!(
+        select(&[
+            (2, ClickKind::Plain),
+            (5, ClickKind::Toggle),
+            (0, ClickKind::Toggle)
+        ]),
+        [0, 2, 5]
+    );
+    assert_eq!(
+        select(&[
+            (2, ClickKind::Plain),
+            (5, ClickKind::Toggle),
+            (2, ClickKind::Toggle)
+        ]),
+        [5]
+    );
 }
 
 #[test]
 fn shift_click_selects_the_range_from_the_last_clicked_row() {
-    assert_eq!(select(&[(3, ClickKind::Plain), (6, ClickKind::Extend)]), [3, 4, 5, 6]);
+    assert_eq!(
+        select(&[(3, ClickKind::Plain), (6, ClickKind::Extend)]),
+        [3, 4, 5, 6]
+    );
     // Upwards works too, and a second ⇧-click re-draws the range from the same anchor.
-    assert_eq!(select(&[(3, ClickKind::Plain), (6, ClickKind::Extend), (1, ClickKind::Extend)]), [1, 2, 3]);
+    assert_eq!(
+        select(&[
+            (3, ClickKind::Plain),
+            (6, ClickKind::Extend),
+            (1, ClickKind::Extend)
+        ]),
+        [1, 2, 3]
+    );
     // ⌘-click moves the anchor.
-    assert_eq!(select(&[(3, ClickKind::Plain), (8, ClickKind::Toggle), (10, ClickKind::Extend)]), [8, 9, 10]);
+    assert_eq!(
+        select(&[
+            (3, ClickKind::Plain),
+            (8, ClickKind::Toggle),
+            (10, ClickKind::Extend)
+        ]),
+        [8, 9, 10]
+    );
 }
 
 #[test]
@@ -64,7 +95,10 @@ fn the_keyboard_extends_from_the_moving_end() {
     for _ in 0..3 {
         selection.extend_by(-1, 100);
     }
-    assert_eq!((selection.rows(), selection.head()), (vec![1, 2, 3], Some(1)));
+    assert_eq!(
+        (selection.rows(), selection.head()),
+        (vec![1, 2, 3], Some(1))
+    );
 }
 
 #[test]

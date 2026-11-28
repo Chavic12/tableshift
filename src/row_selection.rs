@@ -45,8 +45,12 @@ impl RowSelection {
     /// ⇧↑ (`delta` -1) or ⇧↓ (+1): move the head within `row_count` rows and select
     /// from the anchor to it. Does nothing while nothing is selected.
     pub fn extend_by(&mut self, delta: isize, row_count: usize) {
-        let (Some(head), Some(last)) = (self.head, row_count.checked_sub(1)) else { return };
-        let target = (head as isize).saturating_add(delta).clamp(0, last as isize) as usize;
+        let (Some(head), Some(last)) = (self.head, row_count.checked_sub(1)) else {
+            return;
+        };
+        let target = (head as isize)
+            .saturating_add(delta)
+            .clamp(0, last as isize) as usize;
         self.click(target, ClickKind::Extend);
     }
 

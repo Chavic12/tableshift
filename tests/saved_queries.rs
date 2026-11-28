@@ -23,7 +23,12 @@ fn saved_queries_survive_a_reload_sorted_by_name_per_connection() {
     file.save(SHOP, "active orders", "select 2").unwrap();
     file.save(CRM, "leads", "select 3").unwrap();
 
-    let names: Vec<String> = file_in(&dir).list(SHOP).unwrap().into_iter().map(|q| q.name).collect();
+    let names: Vec<String> = file_in(&dir)
+        .list(SHOP)
+        .unwrap()
+        .into_iter()
+        .map(|q| q.name)
+        .collect();
     // Case-insensitive order; other connections' queries are not listed.
     assert_eq!(names, ["active orders", "Top customers"]);
 }
@@ -54,7 +59,10 @@ fn the_same_name_on_another_connection_is_a_different_query() {
 #[test]
 fn blank_name_is_rejected() {
     let dir = tempfile::tempdir().unwrap();
-    assert_eq!(file_in(&dir).save(SHOP, "  ", "select 1").unwrap_err(), "Name is required");
+    assert_eq!(
+        file_in(&dir).save(SHOP, "  ", "select 1").unwrap_err(),
+        "Name is required"
+    );
 }
 
 #[test]
@@ -72,7 +80,12 @@ fn corrupt_file_is_reported_and_not_overwritten() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("queries.json");
     std::fs::write(&path, "{nope").unwrap();
-    assert!(file_in(&dir).list(SHOP).unwrap_err().contains("queries.json"));
+    assert!(
+        file_in(&dir)
+            .list(SHOP)
+            .unwrap_err()
+            .contains("queries.json")
+    );
     assert!(file_in(&dir).save(SHOP, "x", "select 1").is_err());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "{nope");
 }
@@ -83,6 +96,9 @@ fn queries_file_is_only_readable_by_the_owner() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     file_in(&dir).save(SHOP, "x", "select 1").unwrap();
-    let mode = std::fs::metadata(dir.path().join("queries.json")).unwrap().permissions().mode();
+    let mode = std::fs::metadata(dir.path().join("queries.json"))
+        .unwrap()
+        .permissions()
+        .mode();
     assert_eq!(mode & 0o777, 0o600);
 }

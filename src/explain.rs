@@ -32,7 +32,11 @@ impl PlanNode {
 
     /// Fraction of the execution time spent in this step alone.
     pub fn share(&self, execution_ms: f64) -> f64 {
-        if execution_ms > 0.0 { (self.self_ms / execution_ms).clamp(0.0, 1.0) } else { 0.0 }
+        if execution_ms > 0.0 {
+            (self.self_ms / execution_ms).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
     }
 }
 
@@ -75,9 +79,16 @@ fn label(node: &Value) -> String {
 }
 
 fn detail(node: &Value) -> Option<String> {
-    ["Hash Cond", "Merge Cond", "Index Cond", "Recheck Cond", "Join Filter", "Filter"]
-        .iter()
-        .find_map(|key| text(node, key).map(|value| format!("{key}: {value}")))
+    [
+        "Hash Cond",
+        "Merge Cond",
+        "Index Cond",
+        "Recheck Cond",
+        "Join Filter",
+        "Filter",
+    ]
+    .iter()
+    .find_map(|key| text(node, key).map(|value| format!("{key}: {value}")))
 }
 
 /// Total time of a node over all its loops.
@@ -86,7 +97,10 @@ fn inclusive_ms(node: &Value) -> f64 {
 }
 
 fn flatten(node: &Value, depth: usize, out: &mut Vec<PlanNode>) {
-    let children: &[Value] = node.get("Plans").and_then(Value::as_array).map_or(&[], Vec::as_slice);
+    let children: &[Value] = node
+        .get("Plans")
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice);
     let total_ms = inclusive_ms(node);
     let children_ms: f64 = children.iter().map(inclusive_ms).sum();
     out.push(PlanNode {
@@ -104,10 +118,15 @@ fn flatten(node: &Value, depth: usize, out: &mut Vec<PlanNode>) {
 }
 
 pub fn parse_plan(json: &str) -> Result<Explain, String> {
-    let value: Value = serde_json::from_str(json).map_err(|err| format!("Unreadable plan: {err}"))?;
+    let value: Value =
+        serde_json::from_str(json).map_err(|err| format!("Unreadable plan: {err}"))?;
     let root = value.get(0).ok_or("Empty plan")?;
     let plan = root.get("Plan").ok_or("Plan missing from EXPLAIN output")?;
     let mut nodes = Vec::new();
     flatten(plan, 0, &mut nodes);
-    Ok(Explain { planning_ms: number(root, "Planning Time"), execution_ms: number(root, "Execution Time"), nodes })
+    Ok(Explain {
+        planning_ms: number(root, "Planning Time"),
+        execution_ms: number(root, "Execution Time"),
+        nodes,
+    })
 }

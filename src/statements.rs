@@ -31,16 +31,27 @@ fn dollar_tag(bytes: &[u8], i: usize) -> Option<(usize, &[u8])> {
 /// or `None` if `i` does not start one.
 fn skip_special(bytes: &[u8], i: usize) -> Option<usize> {
     let find = |from: usize, needle: &[u8]| {
-        bytes[from..].windows(needle.len()).position(|w| w == needle).map(|p| from + p + needle.len())
+        bytes[from..]
+            .windows(needle.len())
+            .position(|w| w == needle)
+            .map(|p| from + p + needle.len())
     };
     match bytes[i] {
-        b'-' if bytes.get(i + 1) == Some(&b'-') => {
-            Some(bytes[i..].iter().position(|&b| b == b'\n').map_or(bytes.len(), |p| i + p))
-        }
+        b'-' if bytes.get(i + 1) == Some(&b'-') => Some(
+            bytes[i..]
+                .iter()
+                .position(|&b| b == b'\n')
+                .map_or(bytes.len(), |p| i + p),
+        ),
         b'/' if bytes.get(i + 1) == Some(&b'*') => Some(find(i + 2, b"*/").unwrap_or(bytes.len())),
         quote @ (b'\'' | b'"') => {
             // A doubled quote inside closes and reopens the run, which ends in the same place.
-            Some(bytes[i + 1..].iter().position(|&b| b == quote).map_or(bytes.len(), |p| i + 1 + p + 1))
+            Some(
+                bytes[i + 1..]
+                    .iter()
+                    .position(|&b| b == quote)
+                    .map_or(bytes.len(), |p| i + 1 + p + 1),
+            )
         }
         b'$' => {
             let (body, tag) = dollar_tag(bytes, i)?;

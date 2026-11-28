@@ -2,10 +2,10 @@ extern crate gpui_kit as gpui;
 
 mod app_store;
 mod connect_form;
-mod filter_bar;
-mod history_panel;
 mod details_panel;
 mod env_style;
+mod filter_bar;
+mod history_panel;
 mod rows_table;
 mod runtime;
 mod sql_completions;
@@ -13,28 +13,41 @@ mod tab_view;
 mod theme_mode;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{Icon, Selectable as _};
-use gpui_kit::component::label::Label;
 use gpui_kit::component::TitleBar;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Sizable as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::label::Label;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Selectable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use sqlx::PgPool;
-use tableshift::db::connection::ConnectionSettings;
 use tableshift::completion::SchemaIndex;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use tableshift::db::{group_tables, postgres::{list_tables, schema_columns}, TableRef};
+use tableshift::db::connection::ConnectionSettings;
+use tableshift::db::{
+    TableRef, group_tables,
+    postgres::{list_tables, schema_columns},
+};
 use tableshift::tabs::TabList;
 
 use connect_form::{ConnectForm, Connected};
-use tableshift::store::SavedConnection;
-use runtime::db_runtime;
 use history_panel::{HistoryPanel, OpenSql};
+use runtime::db_runtime;
 use tab_view::{OpenReference, QueriesChanged, QueryRan, TabContext, TabView};
+use tableshift::store::SavedConnection;
 
-actions!(tableshift, [SaveChanges, NewQueryTab, CloseTab, RefreshSchema, ToggleShortcuts, QuickOpen]);
+actions!(
+    tableshift,
+    [
+        SaveChanges,
+        NewQueryTab,
+        CloseTab,
+        RefreshSchema,
+        ToggleShortcuts,
+        QuickOpen
+    ]
+);
 
 /// Every keyboard shortcut, for the ⌘/ sheet, grouped by where it applies.
 const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
@@ -139,11 +152,12 @@ struct TableShift {
 impl TableShift {
     fn new(pool: PgPool, label: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let table_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter"));
-        let table_filter_subscription = cx.subscribe(&table_filter, |_, _, event: &InputEvent, cx| {
-            if let InputEvent::Change = event {
-                cx.notify();
-            }
-        });
+        let table_filter_subscription =
+            cx.subscribe(&table_filter, |_, _, event: &InputEvent, cx| {
+                if let InputEvent::Change = event {
+                    cx.notify();
+                }
+            });
         let mut this = Self {
             table_filter,
             _table_filter_subscription: table_filter_subscription,
@@ -179,8 +193,16 @@ impl TableShift {
     }
 
     /// Open a saved query, or focus the tab that already has it.
-    fn open_saved_query(&mut self, query: tableshift::saved_queries::SavedQuery, window: &mut Window, cx: &mut Context<Self>) {
-        let open = self.tabs.iter().position(|tab| tab.read(cx).saved_query_id() == Some(query.id.as_str()));
+    fn open_saved_query(
+        &mut self,
+        query: tableshift::saved_queries::SavedQuery,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let open = self
+            .tabs
+            .iter()
+            .position(|tab| tab.read(cx).saved_query_id() == Some(query.id.as_str()));
         if let Some(ix) = open {
             self.tabs.activate(ix);
             cx.notify();
@@ -206,10 +228,10 @@ impl TableShift {
             return;
         }
         self.query_to_delete = None;
-        if let Some(file) = app_store::queries(cx) {
-            if let Err(err) = file.delete(&id) {
-                eprintln!("tableshift: could not delete query: {err}");
-            }
+        if let Some(file) = app_store::queries(cx)
+            && let Err(err) = file.delete(&id)
+        {
+            eprintln!("tableshift: could not delete query: {err}");
         }
         self.load_saved_queries(cx);
     }
@@ -217,11 +239,18 @@ impl TableShift {
     fn render_saved_queries(&self, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let filter = self.table_filter.read(cx).value().to_lowercase();
-        let active_id = self.tabs.active().and_then(|tab| tab.read(cx).saved_query_id().map(str::to_string));
+        let active_id = self
+            .tabs
+            .active()
+            .and_then(|tab| tab.read(cx).saved_query_id().map(str::to_string));
         let queries: Vec<_> = self
             .saved_queries
             .iter()
-            .filter(|q| filter.is_empty() || q.name.to_lowercase().contains(&filter) || q.sql.to_lowercase().contains(&filter))
+            .filter(|q| {
+                filter.is_empty()
+                    || q.name.to_lowercase().contains(&filter)
+                    || q.sql.to_lowercase().contains(&filter)
+            })
             .cloned()
             .collect();
         if queries.is_empty() {
@@ -230,7 +259,12 @@ impl TableShift {
             } else {
                 "No matching queries"
             };
-            return div().px_2().text_sm().text_color(muted).child(hint).into_any_element();
+            return div()
+                .px_2()
+                .text_sm()
+                .text_color(muted)
+                .child(hint)
+                .into_any_element();
         }
         v_flex()
             .gap_0p5()
@@ -238,7 +272,13 @@ impl TableShift {
                 let selected = active_id.as_deref() == Some(query.id.as_str());
                 let armed = self.query_to_delete.as_deref() == Some(query.id.as_str());
                 let group: SharedString = format!("query-{ix}").into();
-                let first_line = query.sql.trim().lines().next().unwrap_or_default().to_string();
+                let first_line = query
+                    .sql
+                    .trim()
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .to_string();
                 let delete_id = query.id.clone();
                 let open = query.clone();
                 h_flex()
@@ -250,10 +290,15 @@ impl TableShift {
                     .rounded_md()
                     .cursor_pointer()
                     .when(selected, |el| {
-                        el.bg(cx.theme().sidebar_accent).text_color(cx.theme().sidebar_accent_foreground)
+                        el.bg(cx.theme().sidebar_accent)
+                            .text_color(cx.theme().sidebar_accent_foreground)
                     })
-                    .when(!selected, |el| el.hover(|el| el.bg(cx.theme().sidebar_accent)))
-                    .on_click(cx.listener(move |this, _, window, cx| this.open_saved_query(open.clone(), window, cx)))
+                    .when(!selected, |el| {
+                        el.hover(|el| el.bg(cx.theme().sidebar_accent))
+                    })
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_saved_query(open.clone(), window, cx)
+                    }))
                     .child(
                         v_flex()
                             .flex_1()
@@ -274,8 +319,14 @@ impl TableShift {
                             .xsmall()
                             .icon(Icon::new(IconName::Trash))
                             .when(armed, |b| b.danger().label("Delete?"))
-                            .when(!armed, |b| b.invisible().group_hover(group, |s| s.visible()))
-                            .tooltip(if armed { "Click again to delete" } else { "Delete query" })
+                            .when(!armed, |b| {
+                                b.invisible().group_hover(group, |s| s.visible())
+                            })
+                            .tooltip(if armed {
+                                "Click again to delete"
+                            } else {
+                                "Delete query"
+                            })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.delete_saved_query(delete_id.clone(), cx);
@@ -286,16 +337,23 @@ impl TableShift {
     }
 
     fn render_section_tabs(&self, cx: &mut Context<Self>) -> AnyElement {
-        let tab = |id: &'static str, label: &'static str, section: SidebarSection, cx: &mut Context<Self>| {
+        let tab = |id: &'static str,
+                   label: &'static str,
+                   section: SidebarSection,
+                   cx: &mut Context<Self>| {
             let active = self.sidebar_section == section;
             div()
                 .id(id)
                 .px_1()
                 .cursor_pointer()
                 .text_sm()
-                .when(active, |el| el.text_color(cx.theme().foreground).font_weight(FontWeight::MEDIUM))
+                .when(active, |el| {
+                    el.text_color(cx.theme().foreground)
+                        .font_weight(FontWeight::MEDIUM)
+                })
                 .when(!active, |el| {
-                    el.text_color(cx.theme().muted_foreground).hover(|el| el.text_color(cx.theme().foreground))
+                    el.text_color(cx.theme().muted_foreground)
+                        .hover(|el| el.text_color(cx.theme().foreground))
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.sidebar_section = section;
@@ -307,18 +365,30 @@ impl TableShift {
         h_flex()
             .gap_2()
             .child(tab("section-tables", "Tables", SidebarSection::Tables, cx))
-            .child(tab("section-queries", "Queries", SidebarSection::Queries, cx))
+            .child(tab(
+                "section-queries",
+                "Queries",
+                SidebarSection::Queries,
+                cx,
+            ))
             .into_any_element()
     }
 
     /// Connection label and active table (if a table tab is active), for the title bar.
     fn title_parts(&self, cx: &App) -> (String, Option<String>) {
-        let table = self.tabs.active().map(|tab| tab.read(cx).title().to_string());
+        let table = self
+            .tabs
+            .active()
+            .map(|tab| tab.read(cx).title().to_string());
         (self.label.clone(), table)
     }
 
     fn tab_context(&self) -> TabContext {
-        TabContext { pool: self.pool.clone(), connection: self.label.clone(), schema: self.schema.clone() }
+        TabContext {
+            pool: self.pool.clone(),
+            connection: self.label.clone(),
+            schema: self.schema.clone(),
+        }
     }
 
     /// Read the table list and the schema for autocompletion (on connect, ⌘R, or after DDL).
@@ -403,7 +473,10 @@ impl TableShift {
     fn watch_tab(&self, tab: &Entity<TabView>, window: &mut Window, cx: &mut Context<Self>) {
         cx.observe(tab, |_, _, cx| cx.notify()).detach();
         // Foreign-key arrow: open (or focus) the referenced table, filtered to the value.
-        cx.subscribe(tab, |this, _, _: &QueriesChanged, cx| this.load_saved_queries(cx)).detach();
+        cx.subscribe(tab, |this, _, _: &QueriesChanged, cx| {
+            this.load_saved_queries(cx)
+        })
+        .detach();
         cx.subscribe_in(tab, window, |this, _, event: &OpenReference, window, cx| {
             let reference = event.0.clone();
             this.open_table(reference.table.clone(), window, cx);
@@ -429,9 +502,12 @@ impl TableShift {
             self._history_subscription = None;
         } else {
             let panel = cx.new(|cx| HistoryPanel::new(window, cx));
-            self._history_subscription = Some(cx.subscribe_in(&panel, window, |this, _, event: &OpenSql, window, cx| {
-                this.open_sql(event.0.clone(), window, cx);
-            }));
+            self._history_subscription =
+                Some(
+                    cx.subscribe_in(&panel, window, |this, _, event: &OpenSql, window, cx| {
+                        this.open_sql(event.0.clone(), window, cx);
+                    }),
+                );
             self.history = Some(panel);
         }
         cx.notify();
@@ -443,7 +519,9 @@ impl TableShift {
             Some(tab) => tab.clone(),
             None => {
                 self.new_query_tab(window, cx);
-                let Some(tab) = self.tabs.active().cloned() else { return };
+                let Some(tab) = self.tabs.active().cloned() else {
+                    return;
+                };
                 tab
             }
         };
@@ -465,7 +543,9 @@ impl TableShift {
 
     /// Close a tab unless it holds unsaved edits; then it is focused to show why.
     fn close_tab(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(tab) = self.tabs.get(ix).cloned() else { return };
+        let Some(tab) = self.tabs.get(ix).cloned() else {
+            return;
+        };
         if tab.update(cx, |tab, cx| tab.block_on_pending(cx)) {
             self.tabs.activate(ix);
         } else {
@@ -504,7 +584,9 @@ impl TableShift {
                     .border_b_2()
                     .cursor_pointer()
                     .text_sm()
-                    .when(is_active, |el| el.border_color(accent).text_color(cx.theme().foreground))
+                    .when(is_active, |el| {
+                        el.border_color(accent).text_color(cx.theme().foreground)
+                    })
                     .when(!is_active, |el| {
                         el.border_color(gpui_kit::transparent_black())
                             .text_color(muted)
@@ -515,19 +597,28 @@ impl TableShift {
                         cx.notify();
                     }))
                     .child(
-                        Icon::new(if tab.is_query_tab() { IconName::SquareTerminal } else { IconName::Table2 })
-                            .size_3p5(),
+                        Icon::new(if tab.is_query_tab() {
+                            IconName::SquareTerminal
+                        } else {
+                            IconName::Table2
+                        })
+                        .size_3p5(),
                     )
                     .child(tab.title())
-                    .when(pending, |el| el.child(div().size(px(6.)).rounded_full().bg(cx.theme().warning)))
+                    .when(pending, |el| {
+                        el.child(div().size(px(6.)).rounded_full().bg(cx.theme().warning))
+                    })
                     .child(
                         div()
                             .id(("close-tab", ix))
                             .rounded_sm()
-                            .when(!is_active, |el| el.invisible().group_hover(group, |el| el.visible()))
+                            .when(!is_active, |el| {
+                                el.invisible().group_hover(group, |el| el.visible())
+                            })
                             .hover(|el| el.bg(cx.theme().secondary))
                             .tooltip(|window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new("Close tab (⌘W)").build(window, cx)
+                                gpui_kit::component::tooltip::Tooltip::new("Close tab (⌘W)")
+                                    .build(window, cx)
                             })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
@@ -558,20 +649,35 @@ impl TableShift {
     }
 
     /// Tables matching the palette's query, best first; Enter or a click opens one.
-    fn render_quick_open(&self, state: &Entity<gpui_kit::component::command::CommandState>, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_quick_open(
+        &self,
+        state: &Entity<gpui_kit::component::command::CommandState>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         use gpui_kit::component::command::{Command, CommandItem};
         let tables = match &self.status {
             Status::Connected(tables) => tables.as_slice(),
             _ => &[],
         };
         let query = state.read(cx).query(cx);
-        let ranked: std::rc::Rc<Vec<TableRef>> =
-            std::rc::Rc::new(tableshift::table_search::rank_tables(tables, &query).into_iter().map(|ix| tables[ix].clone()).collect());
+        let ranked: std::rc::Rc<Vec<TableRef>> = std::rc::Rc::new(
+            tableshift::table_search::rank_tables(tables, &query)
+                .into_iter()
+                .map(|ix| tables[ix].clone())
+                .collect(),
+        );
         let items = ranked.iter().map(|table| {
             let full = format!("{}.{}", table.schema, table.name);
             // Tables outside public show their schema, so same-named tables stay apart.
-            let label = if table.schema == "public" { table.name.clone() } else { full.clone() };
-            CommandItem::new().icon(IconName::Table2).label(label).keywords([full])
+            let label = if table.schema == "public" {
+                table.name.clone()
+            } else {
+                full.clone()
+            };
+            CommandItem::new()
+                .icon(IconName::Table2)
+                .label(label)
+                .keywords([full])
         });
         let this = cx.entity().downgrade();
         let close = this.clone();
@@ -604,10 +710,16 @@ impl TableShift {
                             .max_h(px(360.))
                             .items(items)
                             .empty(|_, _, cx| {
-                                div().p_4().text_sm().text_color(cx.theme().muted_foreground).child("No table matches")
+                                div()
+                                    .p_4()
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child("No table matches")
                             })
                             .on_confirm(move |path, window, cx| {
-                                let Some(table) = ranked.get(path.row).cloned() else { return };
+                                let Some(table) = ranked.get(path.row).cloned() else {
+                                    return;
+                                };
                                 this.update(cx, |this, cx| {
                                     this.quick_open = None;
                                     this.open_table(table, window, cx);
@@ -628,10 +740,13 @@ impl TableShift {
 
     /// Tabs with edits or a query not saved yet.
     fn unsaved_tab_count(&self, cx: &App) -> usize {
-        self.tabs.iter().filter(|tab| {
-            let tab = tab.read(cx);
-            tab.pending_count(cx) > 0 || tab.has_unsaved_query(cx)
-        }).count()
+        self.tabs
+            .iter()
+            .filter(|tab| {
+                let tab = tab.read(cx);
+                tab.pending_count(cx) > 0 || tab.has_unsaved_query(cx)
+            })
+            .count()
     }
 
     fn toggle_shortcuts(&mut self, cx: &mut Context<Self>) {
@@ -705,8 +820,17 @@ impl TableShift {
                             .justify_between()
                             .border_b_1()
                             .border_color(theme.border)
-                            .child(div().font_weight(FontWeight::MEDIUM).child("Keyboard shortcuts"))
-                            .child(div().text_xs().text_color(theme.muted_foreground).child("⌘/ or click outside to close")),
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child("Keyboard shortcuts"),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child("⌘/ or click outside to close"),
+                            ),
                     )
                     .child(
                         v_flex()
@@ -737,42 +861,51 @@ impl TableShift {
                 let filter = self.table_filter.read(cx).value().to_string();
                 let groups = group_tables(tables, &filter);
                 if groups.is_empty() {
-                    v_flex().child(Label::new("No matching tables").text_sm().text_color(cx.theme().muted_foreground))
+                    v_flex().child(
+                        Label::new("No matching tables")
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground),
+                    )
                 } else {
                     let mut ix: usize = 0;
-                    v_flex().gap_2().children(groups.into_iter().map(|(schema, members)| {
-                        let rows = members.into_iter().map(|table| {
-                            ix += 1;
-                            let selected = active_table == Some(table);
-                            let target = table.clone();
-                            div()
-                                .id(("table", ix))
-                                .px_2()
-                                .py_1()
-                                .rounded_md()
-                                .truncate()
-                                .text_sm()
-                                .cursor_pointer()
-                                .when(selected, |el| {
-                                    el.bg(cx.theme().sidebar_accent).text_color(cx.theme().sidebar_accent_foreground)
-                                })
-                                .when(!selected, |el| el.hover(|el| el.bg(cx.theme().sidebar_accent)))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.open_table(target.clone(), window, cx)
-                                }))
-                                .child(table.name.clone())
-                        });
-                        v_flex()
-                            .child(
+                    v_flex()
+                        .gap_2()
+                        .children(groups.into_iter().map(|(schema, members)| {
+                            let rows = members.into_iter().map(|table| {
+                                ix += 1;
+                                let selected = active_table == Some(table);
+                                let target = table.clone();
                                 div()
+                                    .id(("table", ix))
                                     .px_2()
-                                    .pb_1()
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(schema.to_uppercase()),
-                            )
-                            .children(rows.collect::<Vec<_>>())
-                    }))
+                                    .py_1()
+                                    .rounded_md()
+                                    .truncate()
+                                    .text_sm()
+                                    .cursor_pointer()
+                                    .when(selected, |el| {
+                                        el.bg(cx.theme().sidebar_accent)
+                                            .text_color(cx.theme().sidebar_accent_foreground)
+                                    })
+                                    .when(!selected, |el| {
+                                        el.hover(|el| el.bg(cx.theme().sidebar_accent))
+                                    })
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.open_table(target.clone(), window, cx)
+                                    }))
+                                    .child(table.name.clone())
+                            });
+                            v_flex()
+                                .child(
+                                    div()
+                                        .px_2()
+                                        .pb_1()
+                                        .text_xs()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(schema.to_uppercase()),
+                                )
+                                .children(rows.collect::<Vec<_>>())
+                        }))
                 }
             }
         };
@@ -833,21 +966,35 @@ impl TableShift {
                                         let workspace = workspace.clone();
                                         menu.item(
                                             PopupMenuItem::new(theme_mode::toggle_label(cx))
-                                                .icon(Icon::new(if dark { IconName::Sun } else { IconName::Moon }))
-                                                .on_click(|_, window, cx| theme_mode::toggle(window, cx)),
+                                                .icon(Icon::new(if dark {
+                                                    IconName::Sun
+                                                } else {
+                                                    IconName::Moon
+                                                }))
+                                                .on_click(|_, window, cx| {
+                                                    theme_mode::toggle(window, cx)
+                                                }),
                                         )
                                         .item({
                                             let workspace = workspace.clone();
-                                            PopupMenuItem::new("Keyboard shortcuts  ⌘/").on_click(move |_, _, cx| {
-                                                workspace.update(cx, |this, cx| this.toggle_shortcuts(cx)).ok();
-                                            })
+                                            PopupMenuItem::new("Keyboard shortcuts  ⌘/").on_click(
+                                                move |_, _, cx| {
+                                                    workspace
+                                                        .update(cx, |this, cx| {
+                                                            this.toggle_shortcuts(cx)
+                                                        })
+                                                        .ok();
+                                                },
+                                            )
                                         })
                                         .separator()
                                         .item(
                                             PopupMenuItem::new("Disconnect")
                                                 .icon(Icon::new(IconName::LogOut))
                                                 .on_click(move |_, _, cx| {
-                                                    workspace.update(cx, |_, cx| cx.emit(Disconnect)).ok();
+                                                    workspace
+                                                        .update(cx, |_, cx| cx.emit(Disconnect))
+                                                        .ok();
                                                 }),
                                         )
                                     }),
@@ -855,9 +1002,23 @@ impl TableShift {
                     )
             })
             .when(matches!(self.status, Status::Connected(_)), |el| {
-                el.child(div().px_3().pb_2().child(Input::new(&self.table_filter).small().cleanable(true)))
+                el.child(
+                    div()
+                        .px_3()
+                        .pb_2()
+                        .child(Input::new(&self.table_filter).small().cleanable(true)),
+                )
             })
-            .child(v_flex().id("sidebar-list").flex_1().min_h_0().overflow_y_scroll().px_2().pb_3().child(body))
+            .child(
+                v_flex()
+                    .id("sidebar-list")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px_2()
+                    .pb_3()
+                    .child(body),
+            )
     }
 }
 
@@ -866,7 +1027,11 @@ impl EventEmitter<Disconnect> for TableShift {}
 impl Render for TableShift {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let content = match self.tabs.active() {
-            Some(tab) => div().flex_1().min_h_0().child(tab.clone()).into_any_element(),
+            Some(tab) => div()
+                .flex_1()
+                .min_h_0()
+                .child(tab.clone())
+                .into_any_element(),
             None => v_flex()
                 .flex_1()
                 .items_center()
@@ -881,10 +1046,16 @@ impl Render for TableShift {
         let workspace = h_flex()
             .size_full()
             .items_start()
-            .on_action(cx.listener(|this, _: &SaveChanges, window, cx| this.save_active(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &SaveChanges, window, cx| this.save_active(window, cx)),
+            )
             .on_action(cx.listener(|this, _: &ToggleShortcuts, _, cx| this.toggle_shortcuts(cx)))
-            .on_action(cx.listener(|this, _: &QuickOpen, window, cx| this.toggle_quick_open(window, cx)))
-            .on_action(cx.listener(|this, _: &NewQueryTab, window, cx| this.new_query_tab(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &QuickOpen, window, cx| this.toggle_quick_open(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &NewQueryTab, window, cx| this.new_query_tab(window, cx)),
+            )
             .on_action(cx.listener(|this, _: &RefreshSchema, _, cx| this.load_tables(cx)))
             .on_action(cx.listener(|this, _: &CloseTab, _, cx| {
                 if let Some(ix) = this.tabs.active_index() {
@@ -908,8 +1079,12 @@ impl Render for TableShift {
             .relative()
             .size_full()
             .child(workspace)
-            .when(self.show_shortcuts, |el| el.child(self.render_shortcuts(cx)))
-            .when_some(self.quick_open.clone(), |el, state| el.child(self.render_quick_open(&state, cx)))
+            .when(self.show_shortcuts, |el| {
+                el.child(self.render_shortcuts(cx))
+            })
+            .when_some(self.quick_open.clone(), |el, state| {
+                el.child(self.render_quick_open(&state, cx))
+            })
     }
 }
 
@@ -956,9 +1131,10 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> (Screen, Subscription) {
         let form = cx.new(|cx| ConnectForm::new(settings, window, cx));
-        let subscription = cx.subscribe_in(&form, window, |this, _, event: &Connected, window, cx| {
-            this.show_workspace(event.pool.clone(), event.settings.clone(), window, cx);
-        });
+        let subscription =
+            cx.subscribe_in(&form, window, |this, _, event: &Connected, window, cx| {
+                this.show_workspace(event.pool.clone(), event.settings.clone(), window, cx);
+            });
         (Screen::Form(form), subscription)
     }
 
@@ -980,13 +1156,21 @@ impl Root {
         // Tag the workspace with the environment of the saved connection it matches.
         self.environment = app_store::get(cx)
             .and_then(|store| store.config().ok())
-            .and_then(|config| config.connections.into_iter().find(|saved| saved.matches(&settings)))
+            .and_then(|config| {
+                config
+                    .connections
+                    .into_iter()
+                    .find(|saved| saved.matches(&settings))
+            })
             .and_then(|saved| saved.environment);
         self.settings = settings;
         let workspace = cx.new(|cx| TableShift::new(pool, label, window, cx));
-        self._subscription = Some(cx.subscribe_in(&workspace, window, |this, _, _: &Disconnect, window, cx| {
-            this.show_form(window, cx);
-        }));
+        self._subscription =
+            Some(
+                cx.subscribe_in(&workspace, window, |this, _, _: &Disconnect, window, cx| {
+                    this.show_form(window, cx);
+                }),
+            );
         self._workspace_observer = Some(cx.observe(&workspace, |_, _, cx| cx.notify()));
         self.screen = Screen::Workspace(workspace);
         cx.notify();
@@ -995,7 +1179,9 @@ impl Root {
     /// Switch to a saved connection from the title bar, asking first when tabs have
     /// unsaved changes, since switching closes them.
     fn switch_to(&mut self, saved: SavedConnection, window: &mut Window, cx: &mut Context<Self>) {
-        let Screen::Workspace(workspace) = &self.screen else { return };
+        let Screen::Workspace(workspace) = &self.screen else {
+            return;
+        };
         if self.switching.is_some() || saved.matches(&self.settings) {
             return;
         }
@@ -1010,10 +1196,17 @@ impl Root {
             saved.name,
             if unsaved == 1 { "it" } else { "them" },
         );
-        let answer = window.prompt(PromptLevel::Warning, "Discard unsaved changes?", Some(&detail), &["Switch", "Cancel"], cx);
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            "Discard unsaved changes?",
+            Some(&detail),
+            &["Switch", "Cancel"],
+            cx,
+        );
         cx.spawn_in(window, async move |this, cx| {
             if answer.await == Ok(0) {
-                this.update_in(cx, |this, window, cx| this.connect_saved(saved, window, cx)).ok();
+                this.update_in(cx, |this, window, cx| this.connect_saved(saved, window, cx))
+                    .ok();
             }
         })
         .detach();
@@ -1021,16 +1214,24 @@ impl Root {
 
     /// Open `saved` (password from the Keychain); the current workspace stays until it
     /// connects, and stays if it fails.
-    fn connect_saved(&mut self, saved: SavedConnection, window: &mut Window, cx: &mut Context<Self>) {
+    fn connect_saved(
+        &mut self,
+        saved: SavedConnection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let started = app_store::get(cx)
             .ok_or_else(|| "No config directory".to_string())
             .and_then(|store| store.settings_for(&saved))
-            .and_then(|settings| connect_form::spawn_connect(&settings).map(|handle| (settings, handle)));
+            .and_then(|settings| {
+                connect_form::spawn_connect(&settings).map(|handle| (settings, handle))
+            });
         let (settings, handle) = match started {
             Ok(started) => started,
             Err(err) => {
                 let message = format!("Could not connect to \"{}\"", saved.name);
-                let _ = window.prompt(PromptLevel::Critical, &message, Some(&err), &["OK"], cx);
+                let _answer =
+                    window.prompt(PromptLevel::Critical, &message, Some(&err), &["OK"], cx);
                 return;
             }
         };
@@ -1049,7 +1250,8 @@ impl Root {
                             Ok(Ok(_)) => unreachable!(),
                         };
                         let message = format!("Could not connect to \"{}\"", saved.name);
-                        let _ = window.prompt(PromptLevel::Critical, &message, Some(&err), &["OK"], cx);
+                        let _answer =
+                            window.prompt(PromptLevel::Critical, &message, Some(&err), &["OK"], cx);
                     }
                 }
                 cx.notify();
@@ -1065,7 +1267,14 @@ impl Root {
         let muted = cx.theme().muted_foreground;
         let Screen::Workspace(workspace) = &self.screen else {
             return TitleBar::new()
-                .child(h_flex().flex_1().justify_center().text_xs().text_color(muted).child("tableshift"))
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .justify_center()
+                        .text_xs()
+                        .text_color(muted)
+                        .child("tableshift"),
+                )
                 .into_any_element();
         };
         let (connection, table, history_open) = {
@@ -1074,8 +1283,17 @@ impl Root {
             (connection, table, workspace.history.is_some())
         };
         // "user@host:port/db" → "db" and "host".
-        let database = connection.rsplit('/').next().unwrap_or(&connection).to_string();
-        let host = connection.split('@').nth(1).and_then(|rest| rest.split([':', '/']).next()).unwrap_or("").to_string();
+        let database = connection
+            .rsplit('/')
+            .next()
+            .unwrap_or(&connection)
+            .to_string();
+        let host = connection
+            .split('@')
+            .nth(1)
+            .and_then(|rest| rest.split([':', '/']).next())
+            .unwrap_or("")
+            .to_string();
         let on_new = workspace.downgrade();
         let on_history = workspace.downgrade();
         let on_manage = workspace.downgrade();
@@ -1091,25 +1309,35 @@ impl Root {
                 h_flex()
                     .gap_2()
                     .text_xs()
-                    .child(div().size(px(6.)).rounded_full().bg(match (&self.switching, self.environment) {
-                        (Some(_), _) => cx.theme().muted_foreground,
-                        (None, Some(environment)) => env_style::color(environment, cx),
-                        (None, None) => cx.theme().success,
-                    }))
+                    .child(div().size(px(6.)).rounded_full().bg(
+                        match (&self.switching, self.environment) {
+                            (Some(_), _) => cx.theme().muted_foreground,
+                            (None, Some(environment)) => env_style::color(environment, cx),
+                            (None, None) => cx.theme().success,
+                        },
+                    ))
                     .child(match &self.switching {
-                        Some(name) => div().text_color(muted).child(format!("Connecting to {name}…")),
-                        None => div()
-                            .child(h_flex().gap_2().child(div().font_weight(FontWeight::MEDIUM).child(database)).child(
-                                div().text_color(muted).child(host),
-                            )),
+                        Some(name) => div()
+                            .text_color(muted)
+                            .child(format!("Connecting to {name}…")),
+                        None => div().child(
+                            h_flex()
+                                .gap_2()
+                                .child(div().font_weight(FontWeight::MEDIUM).child(database))
+                                .child(div().text_color(muted).child(host)),
+                        ),
                     })
-                    .when_some(self.environment.filter(|_| self.switching.is_none()), |el, environment| {
-                        el.child(env_style::tag(environment, cx))
-                    })
+                    .when_some(
+                        self.environment.filter(|_| self.switching.is_none()),
+                        |el, environment| el.child(env_style::tag(environment, cx)),
+                    )
                     .child(Icon::new(IconName::ChevronDown).size_3().text_color(muted)),
             )
             .dropdown_menu(move |menu, _, cx| {
-                let saved = app_store::get(cx).and_then(|store| store.config().ok()).map(|c| c.connections).unwrap_or_default();
+                let saved = app_store::get(cx)
+                    .and_then(|store| store.config().ok())
+                    .map(|c| c.connections)
+                    .unwrap_or_default();
                 let mut menu = menu.label("Connections");
                 if saved.is_empty() {
                     menu = menu.item(PopupMenuItem::new("No saved connections").disabled(true));
@@ -1120,26 +1348,40 @@ impl Root {
                         .environment
                         .map(|environment| format!("  ·  {}", environment.label().to_uppercase()))
                         .unwrap_or_default();
-                    let label = format!("{}  ·  {}/{}{environment}", connection.name, connection.host, connection.database);
+                    let label = format!(
+                        "{}  ·  {}/{}{environment}",
+                        connection.name, connection.host, connection.database
+                    );
                     let root = root.clone();
-                    menu = menu.item(PopupMenuItem::new(label).checked(is_current).on_click(move |_, window, cx| {
-                        root.update(cx, |root, cx| root.switch_to(connection.clone(), window, cx)).ok();
-                    }));
+                    menu = menu.item(PopupMenuItem::new(label).checked(is_current).on_click(
+                        move |_, window, cx| {
+                            root.update(cx, |root, cx| {
+                                root.switch_to(connection.clone(), window, cx)
+                            })
+                            .ok();
+                        },
+                    ));
                 }
                 let on_manage = on_manage.clone();
                 menu.separator().item(
-                    PopupMenuItem::new("Connection manager…").icon(Icon::new(IconName::LogOut)).on_click(move |_, _, cx| {
-                        on_manage.update(cx, |_, cx| cx.emit(Disconnect)).ok();
-                    }),
+                    PopupMenuItem::new("Connection manager…")
+                        .icon(Icon::new(IconName::LogOut))
+                        .on_click(move |_, _, cx| {
+                            on_manage.update(cx, |_, cx| cx.emit(Disconnect)).ok();
+                        }),
                 )
             });
 
-        let center = h_flex().gap_2().text_xs().child(connection_button).children(table.map(|table| {
-            h_flex()
-                .gap_2()
-                .child(div().text_color(muted).child("/"))
-                .child(div().font_weight(FontWeight::MEDIUM).child(table))
-        }));
+        let center = h_flex()
+            .gap_2()
+            .text_xs()
+            .child(connection_button)
+            .children(table.map(|table| {
+                h_flex()
+                    .gap_2()
+                    .child(div().text_color(muted).child("/"))
+                    .child(div().font_weight(FontWeight::MEDIUM).child(table))
+            }));
         let actions = h_flex()
             .gap_1()
             .child(
@@ -1149,7 +1391,9 @@ impl Root {
                     .icon(Icon::new(IconName::Plus))
                     .tooltip("New query (⌘T)")
                     .on_click(move |_, window, cx| {
-                        on_new.update(cx, |this, cx| this.new_query_tab(window, cx)).ok();
+                        on_new
+                            .update(cx, |this, cx| this.new_query_tab(window, cx))
+                            .ok();
                     }),
             )
             .child(
@@ -1160,12 +1404,20 @@ impl Root {
                     .selected(history_open)
                     .tooltip("Query history")
                     .on_click(move |_, window, cx| {
-                        on_history.update(cx, |this, cx| this.toggle_history(window, cx)).ok();
+                        on_history
+                            .update(cx, |this, cx| this.toggle_history(window, cx))
+                            .ok();
                     }),
             );
         // A thin stripe in the environment's color along the top edge of the window.
         let stripe = self.environment.map(|environment| {
-            div().absolute().top_0().left_0().right_0().h(px(2.)).bg(env_style::color(environment, cx))
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(px(2.))
+                .bg(env_style::color(environment, cx))
         });
         TitleBar::new()
             .children(stripe)
@@ -1212,7 +1464,10 @@ fn initial_settings() -> ConnectionSettings {
 
 fn main() {
     // Answered before any window opens (Homebrew's test runs this).
-    if std::env::args().skip(1).any(|arg| arg == "--version" || arg == "-V") {
+    if std::env::args()
+        .skip(1)
+        .any(|arg| arg == "--version" || arg == "-V")
+    {
         println!("tableshift {}", env!("CARGO_PKG_VERSION"));
         return;
     }
@@ -1220,45 +1475,74 @@ fn main() {
 
     // Without an asset source SVG icons render empty; `AllAssets` embeds the full catalog
     // (the default `Assets` only has a subset, missing e.g. trash, download and arrow-up-right).
-    gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
-        gpui_kit::init(cx);
-        app_store::init(cx);
-        app_store::init_history(cx);
-        app_store::init_queries(cx);
-        cx.bind_keys([
-            KeyBinding::new("cmd-s", SaveChanges, None),
-            KeyBinding::new("cmd-t", NewQueryTab, None),
-            KeyBinding::new("cmd-w", CloseTab, None),
-            KeyBinding::new("cmd-r", RefreshSchema, None),
-            KeyBinding::new("cmd-/", ToggleShortcuts, None),
-            KeyBinding::new("cmd-p", QuickOpen, None),
-            KeyBinding::new("cmd-i", tab_view::FormatSql, None),
-            KeyBinding::new("cmd-e", tab_view::ExplainQuery, None),
-            KeyBinding::new("cmd-shift-enter", tab_view::RunAllStatements, None),
-            KeyBinding::new("cmd-.", tab_view::CancelQuery, None),
-            // Only for the cell editor inside the grid; other inputs keep their own Escape.
-            KeyBinding::new("escape", tab_view::CancelCellEdit, Some("DataTable > Input")),
-            // The grid copies its selected row; inputs inside it keep their own ⌘C.
-            KeyBinding::new("cmd-c", tab_view::CopyRow, Some("DataTable")),
-            // macOS list keys: ⇧ extends the selection, ⌘ goes to the first / last row.
-            KeyBinding::new("shift-up", tab_view::ExtendSelectionUp, Some("DataTable")),
-            KeyBinding::new("shift-down", tab_view::ExtendSelectionDown, Some("DataTable")),
-            KeyBinding::new("cmd-shift-up", tab_view::ExtendSelectionToStart, Some("DataTable")),
-            KeyBinding::new("cmd-shift-down", tab_view::ExtendSelectionToEnd, Some("DataTable")),
-            KeyBinding::new("cmd-up", gpui_kit::base::actions::SelectFirst, Some("DataTable")),
-            KeyBinding::new("cmd-down", gpui_kit::base::actions::SelectLast, Some("DataTable")),
-            KeyBinding::new("cmd-shift-c", tab_view::CopyRowAsInsert, Some("DataTable")),
-            // Undo unsaved grid changes; inputs inside the grid keep their own text undo.
-            KeyBinding::new("cmd-z", tab_view::UndoChange, Some("DataTable")),
-            KeyBinding::new("cmd-shift-z", tab_view::RedoChange, Some("DataTable")),
-            // Only when the grid itself is focused; a cell editor's input handles these keys first.
-            KeyBinding::new("backspace", tab_view::ToggleDeleteRow, Some("DataTable")),
-            KeyBinding::new("delete", tab_view::ToggleDeleteRow, Some("DataTable")),
-        ]);
-        let options = WindowOptions { titlebar: Some(TitleBar::title_bar_options()), ..Default::default() };
-        gpui_kit::open_window(options, cx, |window, cx| {
-            cx.new(|cx| Root::new(settings, window, cx))
-        })
-        .expect("Failed to open window");
-    });
+    gpui_kit::application()
+        .with_assets(gpui_kit::assets::AllAssets)
+        .run(move |cx| {
+            gpui_kit::init(cx);
+            app_store::init(cx);
+            app_store::init_history(cx);
+            app_store::init_queries(cx);
+            cx.bind_keys([
+                KeyBinding::new("cmd-s", SaveChanges, None),
+                KeyBinding::new("cmd-t", NewQueryTab, None),
+                KeyBinding::new("cmd-w", CloseTab, None),
+                KeyBinding::new("cmd-r", RefreshSchema, None),
+                KeyBinding::new("cmd-/", ToggleShortcuts, None),
+                KeyBinding::new("cmd-p", QuickOpen, None),
+                KeyBinding::new("cmd-i", tab_view::FormatSql, None),
+                KeyBinding::new("cmd-e", tab_view::ExplainQuery, None),
+                KeyBinding::new("cmd-shift-enter", tab_view::RunAllStatements, None),
+                KeyBinding::new("cmd-.", tab_view::CancelQuery, None),
+                // Only for the cell editor inside the grid; other inputs keep their own Escape.
+                KeyBinding::new(
+                    "escape",
+                    tab_view::CancelCellEdit,
+                    Some("DataTable > Input"),
+                ),
+                // The grid copies its selected row; inputs inside it keep their own ⌘C.
+                KeyBinding::new("cmd-c", tab_view::CopyRow, Some("DataTable")),
+                // macOS list keys: ⇧ extends the selection, ⌘ goes to the first / last row.
+                KeyBinding::new("shift-up", tab_view::ExtendSelectionUp, Some("DataTable")),
+                KeyBinding::new(
+                    "shift-down",
+                    tab_view::ExtendSelectionDown,
+                    Some("DataTable"),
+                ),
+                KeyBinding::new(
+                    "cmd-shift-up",
+                    tab_view::ExtendSelectionToStart,
+                    Some("DataTable"),
+                ),
+                KeyBinding::new(
+                    "cmd-shift-down",
+                    tab_view::ExtendSelectionToEnd,
+                    Some("DataTable"),
+                ),
+                KeyBinding::new(
+                    "cmd-up",
+                    gpui_kit::base::actions::SelectFirst,
+                    Some("DataTable"),
+                ),
+                KeyBinding::new(
+                    "cmd-down",
+                    gpui_kit::base::actions::SelectLast,
+                    Some("DataTable"),
+                ),
+                KeyBinding::new("cmd-shift-c", tab_view::CopyRowAsInsert, Some("DataTable")),
+                // Undo unsaved grid changes; inputs inside the grid keep their own text undo.
+                KeyBinding::new("cmd-z", tab_view::UndoChange, Some("DataTable")),
+                KeyBinding::new("cmd-shift-z", tab_view::RedoChange, Some("DataTable")),
+                // Only when the grid itself is focused; a cell editor's input handles these keys first.
+                KeyBinding::new("backspace", tab_view::ToggleDeleteRow, Some("DataTable")),
+                KeyBinding::new("delete", tab_view::ToggleDeleteRow, Some("DataTable")),
+            ]);
+            let options = WindowOptions {
+                titlebar: Some(TitleBar::title_bar_options()),
+                ..Default::default()
+            };
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| Root::new(settings, window, cx))
+            })
+            .expect("Failed to open window");
+        });
 }

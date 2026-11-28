@@ -1,11 +1,11 @@
+use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Editor, EditorState, Input, InputEvent, InputState};
 use gpui_kit::component::table::TableState;
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon, Sizable as _};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use tableshift::db::errors::describe;
-use tableshift::db::postgres::{table_details, TableDetails};
+use tableshift::db::postgres::{TableDetails, table_details};
 use tableshift::json_view::{compact_json, field_display, is_json_type, validate_json};
 
 use crate::rows_table::RowsDelegate;
@@ -48,7 +48,11 @@ pub struct DetailsPanel {
 }
 
 impl DetailsPanel {
-    pub fn new(rows: Entity<TableState<RowsDelegate>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        rows: Entity<TableState<RowsDelegate>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search for field"));
         let subscriptions = vec![
             cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
@@ -59,13 +63,22 @@ impl DetailsPanel {
             // Saves and grid edits change values; keep untouched fields in step.
             cx.observe_in(&rows, window, |this, _, window, cx| this.sync(window, cx)),
         ];
-        let mut this = Self { rows, search, row: None, fields: Vec::new(), table_details: None, _subscriptions: subscriptions };
+        let mut this = Self {
+            rows,
+            search,
+            row: None,
+            fields: Vec::new(),
+            table_details: None,
+            _subscriptions: subscriptions,
+        };
         this.load_table_details(cx);
         this
     }
 
     fn load_table_details(&mut self, cx: &mut Context<Self>) {
-        let Some((pool, table, _)) = self.rows.read(cx).delegate().export_source() else { return };
+        let Some((pool, table, _)) = self.rows.read(cx).delegate().export_source() else {
+            return;
+        };
         let handle = db_runtime().spawn(async move {
             let mut conn = pool.acquire().await?;
             table_details(&mut conn, &table).await
@@ -92,11 +105,19 @@ impl DetailsPanel {
         }
         self.row = Some(row_ix);
         let column_count = self.rows.read(cx).delegate().column_names().len();
-        self.fields = (0..column_count).filter_map(|col_ix| self.make_field(row_ix, col_ix, window, cx)).collect();
+        self.fields = (0..column_count)
+            .filter_map(|col_ix| self.make_field(row_ix, col_ix, window, cx))
+            .collect();
         cx.notify();
     }
 
-    fn make_field(&self, row_ix: usize, col_ix: usize, window: &mut Window, cx: &mut Context<Self>) -> Option<Field> {
+    fn make_field(
+        &self,
+        row_ix: usize,
+        col_ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Field> {
         let delegate = self.rows.read(cx).delegate();
         let value = delegate.cell_value(row_ix, col_ix)?;
         let name = delegate.column_names().get(col_ix)?.clone();
@@ -108,25 +129,40 @@ impl DetailsPanel {
             let text = shown.text.clone();
             let json = shown.json;
             let editor = cx.new(|cx| {
-                let editor = EditorState::new(window, cx).line_number(false).default_value(text);
-                if json { editor.language("json") } else { editor }
-            });
-            editor.update(cx, |editor, cx| editor.set_readonly(read_only, cx));
-            let subscription = cx.subscribe_in(&editor, window, move |this, _, event: &InputEvent, _, cx| {
-                if let InputEvent::Blur = event {
-                    this.commit(col_ix, cx);
+                let editor = EditorState::new(window, cx)
+                    .line_number(false)
+                    .default_value(text);
+                if json {
+                    editor.language("json")
+                } else {
+                    editor
                 }
             });
+            editor.update(cx, |editor, cx| editor.set_readonly(read_only, cx));
+            let subscription = cx.subscribe_in(
+                &editor,
+                window,
+                move |this, _, event: &InputEvent, _, cx| {
+                    if let InputEvent::Blur = event {
+                        this.commit(col_ix, cx);
+                    }
+                },
+            );
             (FieldInput::Block(editor), subscription)
         } else {
             let text = shown.text.clone();
             let placeholder = shown.placeholder;
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder).default_value(text));
-            let subscription = cx.subscribe_in(&input, window, move |this, _, event: &InputEvent, _, cx| {
-                if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                    this.commit(col_ix, cx);
-                }
+            let input = cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(placeholder)
+                    .default_value(text)
             });
+            let subscription =
+                cx.subscribe_in(&input, window, move |this, _, event: &InputEvent, _, cx| {
+                    if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                        this.commit(col_ix, cx);
+                    }
+                });
             (FieldInput::Line(input), subscription)
         };
         Some(Field {
@@ -152,25 +188,41 @@ impl DetailsPanel {
     /// Turn an edited field into a pending cell edit (saved with ⌘S).
     fn commit(&mut self, col_ix: usize, cx: &mut Context<Self>) {
         let Some(row_ix) = self.row else { return };
-        let Some(field) = self.fields.iter_mut().find(|f| f.col_ix == col_ix) else { return };
+        let Some(field) = self.fields.iter_mut().find(|f| f.col_ix == col_ix) else {
+            return;
+        };
         let text = Self::input_text(&field.input, cx);
         if text == field.shown {
             return;
         }
         let is_json_column = field.data_type.as_deref().is_some_and(is_json_type);
-        if is_json_column {
-            if let Err(err) = validate_json(&text) {
-                field.error = Some(err);
-                cx.notify();
-                return;
-            }
+        if is_json_column && let Err(err) = validate_json(&text) {
+            field.error = Some(err);
+            cx.notify();
+            return;
         }
         // Indented JSON goes back compact, the way it was stored.
-        let value = if field.json || is_json_column { compact_json(&text).unwrap_or(text.clone()) } else { text.clone() };
+        let value = if field.json || is_json_column {
+            compact_json(&text).unwrap_or(text.clone())
+        } else {
+            text.clone()
+        };
         // Leaving a NULL field empty keeps it NULL.
-        let value = if field.was_null && text.is_empty() { None } else { Some(value) };
-        let result = self.rows.update(cx, |state, cx| state.delegate_mut().set_cell_value(row_ix, col_ix, value, cx));
-        let field = self.fields.iter_mut().find(|f| f.col_ix == col_ix).expect("field exists");
+        let value = if field.was_null && text.is_empty() {
+            None
+        } else {
+            Some(value)
+        };
+        let result = self.rows.update(cx, |state, cx| {
+            state
+                .delegate_mut()
+                .set_cell_value(row_ix, col_ix, value, cx)
+        });
+        let field = self
+            .fields
+            .iter_mut()
+            .find(|f| f.col_ix == col_ix)
+            .expect("field exists");
         match result {
             Ok(()) => {
                 field.shown = text;
@@ -196,17 +248,19 @@ impl DetailsPanel {
             .fields
             .iter()
             .filter(|f| {
-                let Some(value) = delegate.cell_value(row_ix, f.col_ix) else { return false };
+                let Some(value) = delegate.cell_value(row_ix, f.col_ix) else {
+                    return false;
+                };
                 let untouched = Self::input_text(&f.input, cx) == f.shown;
                 untouched && field_display(value.as_deref()).text != f.shown
             })
             .map(|f| f.col_ix)
             .collect();
         for col_ix in stale {
-            if let Some(new_field) = self.make_field(row_ix, col_ix, window, cx) {
-                if let Some(slot) = self.fields.iter_mut().find(|f| f.col_ix == col_ix) {
-                    *slot = new_field;
-                }
+            if let Some(new_field) = self.make_field(row_ix, col_ix, window, cx)
+                && let Some(slot) = self.fields.iter_mut().find(|f| f.col_ix == col_ix)
+            {
+                *slot = new_field;
             }
         }
         cx.notify();
@@ -215,9 +269,15 @@ impl DetailsPanel {
     fn render_field(&self, field: &Field, cx: &App) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
         let mono = cx.theme().mono_font_family.clone();
-        let read_only = self.row.and_then(|row| self.rows.read(cx).delegate().edit_blocker(row)).is_some();
+        let read_only = self
+            .row
+            .and_then(|row| self.rows.read(cx).delegate().edit_blocker(row))
+            .is_some();
         let value = match &field.input {
-            FieldInput::Line(input) => Input::new(input).small().disabled(read_only).into_any_element(),
+            FieldInput::Line(input) => Input::new(input)
+                .small()
+                .disabled(read_only)
+                .into_any_element(),
             FieldInput::Block(editor) => {
                 let lines = field.shown.lines().count().max(1) as f32;
                 let height = (lines * LINE_HEIGHT + 16.).clamp(BLOCK_MIN_HEIGHT, BLOCK_MAX_HEIGHT);
@@ -226,13 +286,23 @@ impl DetailsPanel {
                     .rounded_md()
                     .border_1()
                     .border_color(cx.theme().border)
-                    .child(Editor::new(editor).bordered(false).h_full().font_family(mono.clone()).text_sm())
+                    .child(
+                        Editor::new(editor)
+                            .bordered(false)
+                            .h_full()
+                            .font_family(mono.clone())
+                            .text_sm(),
+                    )
                     .into_any_element()
             }
         };
         // Foreign key: a link to the referenced row, like the arrow in the grid.
         let link = self.row.zip(
-            self.rows.read(cx).delegate().foreign_key_target(field.col_ix).map(|t| t.name.clone()),
+            self.rows
+                .read(cx)
+                .delegate()
+                .foreign_key_target(field.col_ix)
+                .map(|t| t.name.clone()),
         );
         let link = link.filter(|_| !field.was_null).map(|(row_ix, target)| {
             // (A composite key with a NULL part does nothing on click: there is no target row.)
@@ -247,7 +317,9 @@ impl DetailsPanel {
                 .cursor_pointer()
                 .hover(move |el| el.text_color(hover))
                 .on_click(move |_, _, cx| {
-                    rows.update(cx, |state, cx| state.delegate_mut().request_reference(row_ix, col_ix, cx))
+                    rows.update(cx, |state, cx| {
+                        state.delegate_mut().request_reference(row_ix, col_ix, cx)
+                    })
                 })
                 .child(Icon::new(IconName::ArrowUpRight).size_3())
                 .child(format!("Open in {target}"))
@@ -268,12 +340,21 @@ impl DetailsPanel {
                             .child(field.name.clone()),
                     )
                     .children(field.data_type.clone().map(|t| {
-                        div().text_xs().text_color(muted).font_family(mono.clone()).child(t)
+                        div()
+                            .text_xs()
+                            .text_color(muted)
+                            .font_family(mono.clone())
+                            .child(t)
                     })),
             )
             .child(value)
             .children(link)
-            .children(field.error.clone().map(|err| div().text_xs().text_color(cx.theme().danger).child(err)))
+            .children(
+                field
+                    .error
+                    .clone()
+                    .map(|err| div().text_xs().text_color(cx.theme().danger).child(err)),
+            )
     }
 
     fn render_table_info(&self, cx: &App) -> AnyElement {
@@ -294,11 +375,29 @@ impl DetailsPanel {
                         .child(value.unwrap_or_else(|| "NULL".into())),
                 )
         };
-        let hint = div().text_xs().text_color(muted).child("Select a row to see its fields");
+        let hint = div()
+            .text_xs()
+            .text_color(muted)
+            .child("Select a row to see its fields");
         match &self.table_details {
-            None if self.rows.read(cx).delegate().export_source().is_none() => hint.into_any_element(),
-            None => v_flex().gap_3().child(hint).child(div().text_sm().text_color(muted).child("Loading…")).into_any_element(),
-            Some(Err(err)) => v_flex().gap_3().child(hint).child(div().text_sm().text_color(cx.theme().danger).child(err.clone())).into_any_element(),
+            None if self.rows.read(cx).delegate().export_source().is_none() => {
+                hint.into_any_element()
+            }
+            None => v_flex()
+                .gap_3()
+                .child(hint)
+                .child(div().text_sm().text_color(muted).child("Loading…"))
+                .into_any_element(),
+            Some(Err(err)) => v_flex()
+                .gap_3()
+                .child(hint)
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().danger)
+                        .child(err.clone()),
+                )
+                .into_any_element(),
             Some(Ok(details)) => v_flex()
                 .gap_3()
                 .child(item("total_size", Some(details.total_size.clone())))
@@ -340,6 +439,14 @@ impl Render for DetailsPanel {
                     .border_color(cx.theme().border)
                     .child(Input::new(&self.search).small().cleanable(true)),
             )
-            .child(v_flex().id("details-fields").flex_1().min_h_0().overflow_y_scroll().p_3().child(body))
+            .child(
+                v_flex()
+                    .id("details-fields")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .p_3()
+                    .child(body),
+            )
     }
 }

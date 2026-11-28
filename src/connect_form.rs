@@ -1,13 +1,13 @@
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::label::Label;
-use gpui_kit::assets::IconName;
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 use gpui_kit::component::{Icon, Sizable as _};
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Disableable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
+use sqlx::postgres::PgPoolOptions;
 use tableshift::db::connection::ConnectionSettings;
 use tableshift::db::errors::describe;
 use tableshift::store::{Environment, SavedConnection};
@@ -95,7 +95,9 @@ impl ConnectForm {
 
     fn reload_saved(&mut self, cx: &mut Context<Self>) {
         let Some(store) = app_store::get(cx) else {
-            self.notice = Some(Notice::Error("No config directory: connections cannot be saved".into()));
+            self.notice = Some(Notice::Error(
+                "No config directory: connections cannot be saved".into(),
+            ));
             return;
         };
         match store.config() {
@@ -116,7 +118,9 @@ impl ConnectForm {
     }
 
     fn fill(&mut self, saved: &SavedConnection, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(store) = app_store::get(cx) else { return };
+        let Some(store) = app_store::get(cx) else {
+            return;
+        };
         let settings = match store.settings_for(saved) {
             Ok(settings) => settings,
             Err(err) => {
@@ -125,7 +129,10 @@ impl ConnectForm {
                 return;
             }
         };
-        let set = |input: &Entity<InputState>, value: String, window: &mut Window, cx: &mut Context<Self>| {
+        let set = |input: &Entity<InputState>,
+                   value: String,
+                   window: &mut Window,
+                   cx: &mut Context<Self>| {
             input.update(cx, |input, cx| input.set_value(value, window, cx));
         };
         set(&self.name, saved.name.clone(), window, cx);
@@ -141,22 +148,28 @@ impl ConnectForm {
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
-        let Some(store) = app_store::get(cx) else { return };
+        let Some(store) = app_store::get(cx) else {
+            return;
+        };
         let name = self.name.read(cx).value().to_string();
         let settings = self.settings(cx);
-        self.notice = Some(match store.save_connection(&name, &settings, self.environment) {
-            Ok(saved) => {
-                self.selected = Some(saved.id.clone());
-                Notice::Info(format!("Saved \"{}\"", saved.name))
-            }
-            Err(err) => Notice::Error(err),
-        });
+        self.notice = Some(
+            match store.save_connection(&name, &settings, self.environment) {
+                Ok(saved) => {
+                    self.selected = Some(saved.id.clone());
+                    Notice::Info(format!("Saved \"{}\"", saved.name))
+                }
+                Err(err) => Notice::Error(err),
+            },
+        );
         self.reload_saved(cx);
         cx.notify();
     }
 
     fn delete(&mut self, id: String, cx: &mut Context<Self>) {
-        let Some(store) = app_store::get(cx) else { return };
+        let Some(store) = app_store::get(cx) else {
+            return;
+        };
         if let Err(err) = store.delete_connection(&id) {
             self.notice = Some(Notice::Error(err));
         }
@@ -191,7 +204,9 @@ impl ConnectForm {
                 match result {
                     Ok(Ok(pool)) => cx.emit(Connected { pool, settings }),
                     Ok(Err(err)) => this.notice = Some(Notice::Error(describe(&err))),
-                    Err(err) => this.notice = Some(Notice::Error(format!("database task failed: {err}"))),
+                    Err(err) => {
+                        this.notice = Some(Notice::Error(format!("database task failed: {err}")))
+                    }
                 }
                 cx.notify();
             })
@@ -203,37 +218,54 @@ impl ConnectForm {
     fn render_field(&self, label: &str, input: Input, cx: &App) -> impl IntoElement {
         v_flex()
             .gap_1()
-            .child(Label::new(label.to_string()).text_sm().text_color(cx.theme().muted_foreground))
+            .child(
+                Label::new(label.to_string())
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground),
+            )
             .child(input)
     }
 
     /// "None" plus one chip per environment, each with its color dot.
     fn render_environment_picker(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let choices = std::iter::once(None).chain(Environment::ALL.into_iter().map(Some));
-        h_flex().gap_1().flex_wrap().children(choices.enumerate().map(|(ix, choice)| {
-            let selected = self.environment == choice;
-            let dot = choice.map(|environment| {
-                div().size(px(6.)).rounded_full().bg(crate::env_style::color(environment, cx))
-            });
-            h_flex()
-                .id(("environment", ix))
-                .gap_1p5()
-                .px_2()
-                .py_0p5()
-                .rounded_md()
-                .border_1()
-                .text_xs()
-                .cursor_pointer()
-                .border_color(if selected { cx.theme().primary } else { cx.theme().border })
-                .when(selected, |el| el.bg(cx.theme().primary.opacity(0.1)))
-                .when(!selected, |el| el.text_color(cx.theme().muted_foreground).hover(|el| el.bg(cx.theme().secondary)))
-                .children(dot)
-                .child(choice.map_or("None", |environment| environment.label()))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.environment = choice;
-                    cx.notify();
-                }))
-        }))
+        h_flex()
+            .gap_1()
+            .flex_wrap()
+            .children(choices.enumerate().map(|(ix, choice)| {
+                let selected = self.environment == choice;
+                let dot = choice.map(|environment| {
+                    div()
+                        .size(px(6.))
+                        .rounded_full()
+                        .bg(crate::env_style::color(environment, cx))
+                });
+                h_flex()
+                    .id(("environment", ix))
+                    .gap_1p5()
+                    .px_2()
+                    .py_0p5()
+                    .rounded_md()
+                    .border_1()
+                    .text_xs()
+                    .cursor_pointer()
+                    .border_color(if selected {
+                        cx.theme().primary
+                    } else {
+                        cx.theme().border
+                    })
+                    .when(selected, |el| el.bg(cx.theme().primary.opacity(0.1)))
+                    .when(!selected, |el| {
+                        el.text_color(cx.theme().muted_foreground)
+                            .hover(|el| el.bg(cx.theme().secondary))
+                    })
+                    .children(dot)
+                    .child(choice.map_or("None", |environment| environment.label()))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.environment = choice;
+                        cx.notify();
+                    }))
+            }))
     }
 
     fn render_saved_list(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -250,10 +282,15 @@ impl ConnectForm {
                 .rounded_md()
                 .cursor_pointer()
                 .when(selected, |el| {
-                    el.bg(cx.theme().sidebar_accent).text_color(cx.theme().sidebar_accent_foreground)
+                    el.bg(cx.theme().sidebar_accent)
+                        .text_color(cx.theme().sidebar_accent_foreground)
                 })
-                .when(!selected, |el| el.hover(|el| el.bg(cx.theme().sidebar_accent)))
-                .on_click(cx.listener(move |this, _, window, cx| this.fill(&fill_target, window, cx)))
+                .when(!selected, |el| {
+                    el.hover(|el| el.bg(cx.theme().sidebar_accent))
+                })
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.fill(&fill_target, window, cx)),
+                )
                 .child(
                     v_flex()
                         .min_w_0()
@@ -261,7 +298,11 @@ impl ConnectForm {
                             h_flex()
                                 .gap_1p5()
                                 .child(Label::new(saved.name.clone()))
-                                .children(saved.environment.map(|environment| crate::env_style::tag(environment, cx))),
+                                .children(
+                                    saved
+                                        .environment
+                                        .map(|environment| crate::env_style::tag(environment, cx)),
+                                ),
                         )
                         .child(
                             Label::new(format!("{}/{}", saved.host, saved.database))
@@ -293,9 +334,17 @@ impl ConnectForm {
             .border_r_1()
             .border_color(cx.theme().sidebar_border)
             .bg(cx.theme().sidebar)
-            .child(Label::new("Saved connections").text_sm().text_color(cx.theme().muted_foreground))
+            .child(
+                Label::new("Saved connections")
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground),
+            )
             .when(self.saved.is_empty(), |el| {
-                el.child(Label::new("None yet").text_sm().text_color(cx.theme().muted_foreground))
+                el.child(
+                    Label::new("None yet")
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground),
+                )
             })
             .children(items)
     }
@@ -320,8 +369,16 @@ impl Render for ConnectForm {
             .child(
                 h_flex()
                     .gap_2()
-                    .child(div().flex_1().child(self.render_field("Host", Input::new(&self.host), cx)))
-                    .child(div().w(px(100.)).child(self.render_field("Port", Input::new(&self.port), cx))),
+                    .child(div().flex_1().child(self.render_field(
+                        "Host",
+                        Input::new(&self.host),
+                        cx,
+                    )))
+                    .child(div().w(px(100.)).child(self.render_field(
+                        "Port",
+                        Input::new(&self.port),
+                        cx,
+                    ))),
             )
             .child(self.render_field("User", Input::new(&self.user), cx))
             .child(self.render_field("Password", Input::new(&self.password).mask_toggle(), cx))
@@ -331,7 +388,11 @@ impl Render for ConnectForm {
                 Button::new("connect")
                     .primary()
                     .w_full()
-                    .label(if self.connecting { "Connecting…" } else { "Connect" })
+                    .label(if self.connecting {
+                        "Connecting…"
+                    } else {
+                        "Connect"
+                    })
                     .disabled(self.connecting)
                     .on_click(cx.listener(|this, _, _, cx| this.connect(cx))),
             )
@@ -342,7 +403,11 @@ impl Render for ConnectForm {
                     .pt_3()
                     .border_t_1()
                     .border_color(cx.theme().border)
-                    .child(Label::new("Save this connection").text_sm().text_color(cx.theme().muted_foreground))
+                    .child(
+                        Label::new("Save this connection")
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground),
+                    )
                     .child(self.render_environment_picker(cx))
                     .child(
                         h_flex()
@@ -372,12 +437,22 @@ impl Render for ConnectForm {
                             Button::new("toggle-theme")
                                 .ghost()
                                 .small()
-                                .icon(Icon::new(if cx.theme().is_dark() { IconName::Sun } else { IconName::Moon }))
+                                .icon(Icon::new(if cx.theme().is_dark() {
+                                    IconName::Sun
+                                } else {
+                                    IconName::Moon
+                                }))
                                 .tooltip(theme_mode::toggle_label(cx))
                                 .on_click(|_, window, cx| theme_mode::toggle(window, cx)),
                         ),
                     )
-                    .child(v_flex().flex_1().items_center().justify_center().child(card)),
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .items_center()
+                            .justify_center()
+                            .child(card),
+                    ),
             )
     }
 }
@@ -388,5 +463,10 @@ pub fn spawn_connect(
     settings: &ConnectionSettings,
 ) -> Result<tokio::task::JoinHandle<Result<PgPool, sqlx::Error>>, String> {
     let options = settings.connect_options()?;
-    Ok(db_runtime().spawn(async move { PgPoolOptions::new().max_connections(4).connect_with(options).await }))
+    Ok(db_runtime().spawn(async move {
+        PgPoolOptions::new()
+            .max_connections(4)
+            .connect_with(options)
+            .await
+    }))
 }

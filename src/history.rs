@@ -32,7 +32,9 @@ impl HistoryFile {
 
     /// `~/Library/Application Support/tableshift/history.json` on macOS.
     pub fn default_location() -> Option<Self> {
-        Some(Self::at(dirs::config_dir()?.join("tableshift").join("history.json")))
+        Some(Self::at(
+            dirs::config_dir()?.join("tableshift").join("history.json"),
+        ))
     }
 
     pub fn load(&self) -> Result<Vec<HistoryEntry>, String> {
@@ -64,7 +66,9 @@ pub fn search<'a>(entries: &'a [HistoryEntry], query: &str) -> Vec<&'a HistoryEn
     entries
         .iter()
         .filter(|e| {
-            query.is_empty() || e.sql.to_lowercase().contains(&query) || e.connection.to_lowercase().contains(&query)
+            query.is_empty()
+                || e.sql.to_lowercase().contains(&query)
+                || e.connection.to_lowercase().contains(&query)
         })
         .collect()
 }

@@ -1,6 +1,6 @@
 //! Readable SQL for the editor's Format command.
 
-use sqlformat::{format, Dialect, FormatOptions, Indent, QueryParams};
+use sqlformat::{Dialect, FormatOptions, Indent, QueryParams, format};
 
 /// Keywords in upper case, one clause per line, two-space indent, a blank line between
 /// statements. String literals, quoted identifiers and comments are kept as written.

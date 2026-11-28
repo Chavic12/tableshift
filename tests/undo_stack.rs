@@ -19,7 +19,10 @@ fn oldest_steps_are_dropped_past_the_limit() {
         stack.push(step);
     }
     assert_eq!(stack.len(), 3);
-    assert_eq!((stack.pop(), stack.pop(), stack.pop(), stack.pop()), (Some(5), Some(4), Some(3), None));
+    assert_eq!(
+        (stack.pop(), stack.pop(), stack.pop(), stack.pop()),
+        (Some(5), Some(4), Some(3), None)
+    );
 }
 
 #[test]

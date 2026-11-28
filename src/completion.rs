@@ -5,12 +5,73 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Keywords offered by prefix. Deliberately short, so table and column names dominate.
 const KEYWORDS: &[&str] = &[
-    "SELECT", "FROM", "WHERE", "AND", "OR", "NOT", "NULL", "IS", "IN", "LIKE", "ILIKE", "BETWEEN", "JOIN", "LEFT",
-    "RIGHT", "INNER", "FULL", "OUTER", "ON", "AS", "GROUP", "BY", "ORDER", "HAVING", "LIMIT", "OFFSET", "DISTINCT",
-    "INSERT", "INTO", "VALUES", "UPDATE", "SET", "DELETE", "CREATE", "TABLE", "ALTER", "DROP", "INDEX", "PRIMARY",
-    "KEY", "FOREIGN", "REFERENCES", "DEFAULT", "RETURNING", "WITH", "UNION", "ALL", "EXISTS", "CASE", "WHEN",
-    "THEN", "ELSE", "END", "ASC", "DESC", "COUNT", "SUM", "AVG", "MIN", "MAX", "TRUE", "FALSE", "BEGIN", "COMMIT",
-    "ROLLBACK", "EXPLAIN", "ANALYZE",
+    "SELECT",
+    "FROM",
+    "WHERE",
+    "AND",
+    "OR",
+    "NOT",
+    "NULL",
+    "IS",
+    "IN",
+    "LIKE",
+    "ILIKE",
+    "BETWEEN",
+    "JOIN",
+    "LEFT",
+    "RIGHT",
+    "INNER",
+    "FULL",
+    "OUTER",
+    "ON",
+    "AS",
+    "GROUP",
+    "BY",
+    "ORDER",
+    "HAVING",
+    "LIMIT",
+    "OFFSET",
+    "DISTINCT",
+    "INSERT",
+    "INTO",
+    "VALUES",
+    "UPDATE",
+    "SET",
+    "DELETE",
+    "CREATE",
+    "TABLE",
+    "ALTER",
+    "DROP",
+    "INDEX",
+    "PRIMARY",
+    "KEY",
+    "FOREIGN",
+    "REFERENCES",
+    "DEFAULT",
+    "RETURNING",
+    "WITH",
+    "UNION",
+    "ALL",
+    "EXISTS",
+    "CASE",
+    "WHEN",
+    "THEN",
+    "ELSE",
+    "END",
+    "ASC",
+    "DESC",
+    "COUNT",
+    "SUM",
+    "AVG",
+    "MIN",
+    "MAX",
+    "TRUE",
+    "FALSE",
+    "BEGIN",
+    "COMMIT",
+    "ROLLBACK",
+    "EXPLAIN",
+    "ANALYZE",
 ];
 
 /// Words after which the next word names a table.
@@ -53,14 +114,19 @@ impl SchemaIndex {
 
     /// `customers` for the public schema, `analytics.page_views` otherwise.
     fn label(schema: &str, table: &str) -> String {
-        if schema == "public" { table.to_string() } else { format!("{schema}.{table}") }
+        if schema == "public" {
+            table.to_string()
+        } else {
+            format!("{schema}.{table}")
+        }
     }
 
     /// Columns of the table named `name` (`table` or `schema.table`, any case).
     fn columns_of(&self, name: &str) -> Option<(&str, &[String])> {
         let name = name.to_lowercase();
         self.tables.iter().find_map(|((schema, table), columns)| {
-            let matches = table.to_lowercase() == name || format!("{schema}.{table}").to_lowercase() == name;
+            let matches =
+                table.to_lowercase() == name || format!("{schema}.{table}").to_lowercase() == name;
             matches.then_some((table.as_str(), columns.as_slice()))
         })
     }
@@ -117,15 +183,22 @@ fn referenced_tables(text: &str) -> Vec<(String, Option<String>)> {
     let is_keyword = |w: &str| KEYWORDS.iter().any(|k| k.eq_ignore_ascii_case(w));
     let mut found = Vec::new();
     for (ix, word) in words.iter().enumerate() {
-        if !TABLE_INTRODUCERS.iter().any(|k| k.eq_ignore_ascii_case(word)) {
+        if !TABLE_INTRODUCERS
+            .iter()
+            .any(|k| k.eq_ignore_ascii_case(word))
+        {
             continue;
         }
-        let Some(table) = words.get(ix + 1).filter(|w| !is_keyword(w)) else { continue };
+        let Some(table) = words.get(ix + 1).filter(|w| !is_keyword(w)) else {
+            continue;
+        };
         let mut alias = words.get(ix + 2);
         if alias.is_some_and(|w| w.eq_ignore_ascii_case("AS")) {
             alias = words.get(ix + 3);
         }
-        let alias = alias.filter(|w| !is_keyword(w) && !w.contains('.')).cloned();
+        let alias = alias
+            .filter(|w| !is_keyword(w) && !w.contains('.'))
+            .cloned();
         found.push((table.clone(), alias));
     }
     found
@@ -150,15 +223,25 @@ pub fn suggest(index: &SchemaIndex, sql: &str, offset: usize) -> Vec<Suggestion>
         let qualifier = before_dot[word_start(before_dot, before_dot.len())..].to_string();
         let table = referenced
             .iter()
-            .find(|(_, alias)| alias.as_deref().is_some_and(|a| a.eq_ignore_ascii_case(&qualifier)))
+            .find(|(_, alias)| {
+                alias
+                    .as_deref()
+                    .is_some_and(|a| a.eq_ignore_ascii_case(&qualifier))
+            })
             .map(|(table, _)| table.clone())
             .unwrap_or(qualifier);
-        let Some((table, columns)) = index.columns_of(&table) else { return Vec::new() };
+        let Some((table, columns)) = index.columns_of(&table) else {
+            return Vec::new();
+        };
         let mut names: Vec<&String> = columns.iter().filter(|c| starts(c)).collect();
         names.sort();
         return names
             .into_iter()
-            .map(|c| Suggestion { label: c.clone(), kind: SuggestionKind::Column, detail: table.to_string() })
+            .map(|c| Suggestion {
+                label: c.clone(),
+                kind: SuggestionKind::Column,
+                detail: table.to_string(),
+            })
             .take(MAX_SUGGESTIONS)
             .collect();
     }
@@ -186,14 +269,32 @@ pub fn suggest(index: &SchemaIndex, sql: &str, offset: usize) -> Vec<Suggestion>
     let keywords = KEYWORDS
         .iter()
         .filter(|k| starts(k))
-        .map(|k| if lowercase { k.to_lowercase() } else { k.to_string() })
+        .map(|k| {
+            if lowercase {
+                k.to_lowercase()
+            } else {
+                k.to_string()
+            }
+        })
         .collect::<BTreeSet<_>>();
 
     columns
         .into_iter()
-        .map(|(label, table)| Suggestion { label, kind: SuggestionKind::Column, detail: table })
-        .chain(tables.into_iter().map(|(label, schema)| Suggestion { label, kind: SuggestionKind::Table, detail: schema }))
-        .chain(keywords.into_iter().map(|label| Suggestion { label, kind: SuggestionKind::Keyword, detail: "keyword".into() }))
+        .map(|(label, table)| Suggestion {
+            label,
+            kind: SuggestionKind::Column,
+            detail: table,
+        })
+        .chain(tables.into_iter().map(|(label, schema)| Suggestion {
+            label,
+            kind: SuggestionKind::Table,
+            detail: schema,
+        }))
+        .chain(keywords.into_iter().map(|label| Suggestion {
+            label,
+            kind: SuggestionKind::Keyword,
+            detail: "keyword".into(),
+        }))
         // An exact match of what is already typed adds nothing.
         .filter(|s| s.label != prefix)
         .take(MAX_SUGGESTIONS)
@@ -237,6 +338,8 @@ pub fn changes_schema(sql: &str) -> bool {
     }
     code.split(';').any(|statement| {
         let first = statement.split_whitespace().next().unwrap_or_default();
-        ["CREATE", "ALTER", "DROP"].iter().any(|k| k.eq_ignore_ascii_case(first))
+        ["CREATE", "ALTER", "DROP"]
+            .iter()
+            .any(|k| k.eq_ignore_ascii_case(first))
     })
 }

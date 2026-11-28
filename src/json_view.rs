@@ -39,10 +39,20 @@ pub struct FieldDisplay {
 
 pub fn field_display(value: Option<&str>) -> FieldDisplay {
     let Some(value) = value else {
-        return FieldDisplay { text: String::new(), placeholder: "NULL", multiline: false, json: false };
+        return FieldDisplay {
+            text: String::new(),
+            placeholder: "NULL",
+            multiline: false,
+            json: false,
+        };
     };
     if let Some(pretty) = pretty_json(value) {
-        return FieldDisplay { text: pretty, placeholder: "", multiline: true, json: true };
+        return FieldDisplay {
+            text: pretty,
+            placeholder: "",
+            multiline: true,
+            json: true,
+        };
     }
     FieldDisplay {
         text: value.to_string(),

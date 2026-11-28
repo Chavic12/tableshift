@@ -12,7 +12,11 @@ fn database_url() -> String {
 }
 
 async fn pool() -> sqlx::PgPool {
-    PgPoolOptions::new().max_connections(2).connect(&database_url()).await.unwrap()
+    PgPoolOptions::new()
+        .max_connections(2)
+        .connect(&database_url())
+        .await
+        .unwrap()
 }
 
 #[tokio::test]
@@ -29,9 +33,15 @@ async fn cancel_stops_a_running_query_and_the_pool_keeps_working() {
     cancel.send(()).unwrap();
     let err = running.await.unwrap().unwrap_err();
 
-    assert!(started.elapsed() < Duration::from_secs(5), "took {:?}", started.elapsed());
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "took {:?}",
+        started.elapsed()
+    );
     assert_eq!(describe(&err), "Query cancelled.");
-    let outcome = run_query_cancellable(&pool, "SELECT 1 AS ok", 100, oneshot::channel().1).await.unwrap();
+    let outcome = run_query_cancellable(&pool, "SELECT 1 AS ok", 100, oneshot::channel().1)
+        .await
+        .unwrap();
     assert_eq!(outcome.page.rows, vec![vec![Some("1".to_string())]]);
 }
 
@@ -39,7 +49,9 @@ async fn cancel_stops_a_running_query_and_the_pool_keeps_working() {
 async fn without_a_cancel_the_query_finishes_normally() {
     let pool = pool().await;
     let (_cancel, signal) = oneshot::channel::<()>();
-    let outcome = run_query_cancellable(&pool, "SELECT 2 AS n", 100, signal).await.unwrap();
+    let outcome = run_query_cancellable(&pool, "SELECT 2 AS n", 100, signal)
+        .await
+        .unwrap();
     assert_eq!(outcome.page.columns, ["n"]);
 }
 
@@ -48,6 +60,8 @@ async fn dropping_the_cancel_handle_does_not_cancel() {
     let pool = pool().await;
     let (cancel, signal) = oneshot::channel::<()>();
     drop(cancel);
-    let outcome = run_query_cancellable(&pool, "SELECT pg_sleep(0.2), 3 AS n", 100, signal).await.unwrap();
+    let outcome = run_query_cancellable(&pool, "SELECT pg_sleep(0.2), 3 AS n", 100, signal)
+        .await
+        .unwrap();
     assert_eq!(outcome.page.rows[0][1].as_deref(), Some("3"));
 }

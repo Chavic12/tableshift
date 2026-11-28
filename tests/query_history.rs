@@ -1,6 +1,6 @@
 //! Query history: persisted newest first, capped, searchable.
 
-use tableshift::history::{format_age, search, HistoryEntry, HistoryFile, MAX_ENTRIES};
+use tableshift::history::{HistoryEntry, HistoryFile, MAX_ENTRIES, format_age, search};
 
 fn entry(sql: &str, ran_at: u64) -> HistoryEntry {
     HistoryEntry {
@@ -73,7 +73,10 @@ fn history_file_is_only_readable_by_the_owner() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     file_in(&dir).record(entry("SELECT 1", 1)).unwrap();
-    let mode = std::fs::metadata(dir.path().join("history.json")).unwrap().permissions().mode();
+    let mode = std::fs::metadata(dir.path().join("history.json"))
+        .unwrap()
+        .permissions()
+        .mode();
     assert_eq!(mode & 0o777, 0o600);
 }
 
@@ -81,10 +84,18 @@ fn history_file_is_only_readable_by_the_owner() {
 fn search_matches_sql_and_connection_case_insensitively() {
     let entries = vec![
         entry("SELECT * FROM orders", 3),
-        HistoryEntry { connection: "bob@prod:5432/billing".into(), ..entry("SELECT 1", 2) },
+        HistoryEntry {
+            connection: "bob@prod:5432/billing".into(),
+            ..entry("SELECT 1", 2)
+        },
         entry("update Customers set x = 1", 1),
     ];
-    let sqls = |query: &str| search(&entries, query).iter().map(|e| e.sql.clone()).collect::<Vec<_>>();
+    let sqls = |query: &str| {
+        search(&entries, query)
+            .iter()
+            .map(|e| e.sql.clone())
+            .collect::<Vec<_>>()
+    };
 
     assert_eq!(sqls("ORDERS"), ["SELECT * FROM orders"]);
     assert_eq!(sqls("customers"), ["update Customers set x = 1"]);

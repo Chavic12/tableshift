@@ -4,7 +4,13 @@
 use sqlx::{ConnectOptions, Connection};
 use tableshift::db::connection::ConnectionSettings;
 
-fn settings(host: &str, port: &str, user: &str, password: &str, database: &str) -> ConnectionSettings {
+fn settings(
+    host: &str,
+    port: &str,
+    user: &str,
+    password: &str,
+    database: &str,
+) -> ConnectionSettings {
     ConnectionSettings {
         host: host.into(),
         port: port.into(),
@@ -27,7 +33,9 @@ fn maps_every_field_to_connect_options() {
 
 #[test]
 fn blank_host_and_port_default_to_localhost_5432() {
-    let opts = settings("  ", "", "alice", "", "shop").connect_options().unwrap();
+    let opts = settings("  ", "", "alice", "", "shop")
+        .connect_options()
+        .unwrap();
     assert_eq!(opts.get_host(), "localhost");
     assert_eq!(opts.get_port(), 5432);
 }
@@ -35,8 +43,13 @@ fn blank_host_and_port_default_to_localhost_5432() {
 #[test]
 fn rejects_a_port_that_is_not_a_valid_number() {
     for port in ["abc", "0", "70000", "-1"] {
-        let err = settings("localhost", port, "alice", "", "shop").connect_options().unwrap_err();
-        assert_eq!(err, "Port must be a number between 1 and 65535", "port {port:?}");
+        let err = settings("localhost", port, "alice", "", "shop")
+            .connect_options()
+            .unwrap_err();
+        assert_eq!(
+            err, "Port must be a number between 1 and 65535",
+            "port {port:?}"
+        );
     }
 }
 
@@ -64,8 +77,13 @@ fn from_url_fills_the_form_fields() {
 #[tokio::test]
 async fn connects_to_local_postgres() {
     let user = std::env::var("USER").unwrap();
-    let opts = settings("localhost", "5432", &user, "", "postgres").connect_options().unwrap();
-    let mut conn = opts.connect().await.expect("local PostgreSQL must be reachable");
+    let opts = settings("localhost", "5432", &user, "", "postgres")
+        .connect_options()
+        .unwrap();
+    let mut conn = opts
+        .connect()
+        .await
+        .expect("local PostgreSQL must be reachable");
     conn.ping().await.unwrap();
 }
 

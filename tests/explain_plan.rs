@@ -23,7 +23,11 @@ const PLAN: &str = r#"[{
 #[test]
 fn plan_flattens_in_order_with_depth_and_readable_labels() {
     let explain = parse_plan(PLAN).unwrap();
-    let rows: Vec<(usize, &str)> = explain.nodes.iter().map(|n| (n.depth, n.label.as_str())).collect();
+    let rows: Vec<(usize, &str)> = explain
+        .nodes
+        .iter()
+        .map(|n| (n.depth, n.label.as_str()))
+        .collect();
     assert_eq!(
         rows,
         [
@@ -33,8 +37,14 @@ fn plan_flattens_in_order_with_depth_and_readable_labels() {
             (2, "Index Scan using customers_pkey on customers c"),
         ]
     );
-    assert_eq!(explain.nodes[0].detail.as_deref(), Some("Hash Cond: (o.customer_id = c.id)"));
-    assert_eq!(explain.nodes[1].detail.as_deref(), Some("Filter: (status = 'paid'::text)"));
+    assert_eq!(
+        explain.nodes[0].detail.as_deref(),
+        Some("Hash Cond: (o.customer_id = c.id)")
+    );
+    assert_eq!(
+        explain.nodes[1].detail.as_deref(),
+        Some("Filter: (status = 'paid'::text)")
+    );
     assert_eq!((explain.planning_ms, explain.execution_ms), (0.25, 10.4));
 }
 
@@ -80,20 +90,37 @@ mod database {
     async fn explain_analyze_runs_the_statement_but_rolls_it_back() {
         let mut conn = PgConnection::connect(&database_url()).await.unwrap();
         let mut tx = conn.begin().await.unwrap();
-        sqlx::query("CREATE TEMP TABLE explain_t (id int)").execute(&mut *tx).await.unwrap();
-        sqlx::query("INSERT INTO explain_t SELECT generate_series(1, 10)").execute(&mut *tx).await.unwrap();
+        sqlx::query("CREATE TEMP TABLE explain_t (id int)")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO explain_t SELECT generate_series(1, 10)")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
 
-        let explain = explain_query(&mut tx, "DELETE FROM explain_t WHERE id > 3;").await.unwrap();
-        assert!(explain.nodes[0].label.starts_with("Delete on explain_t"), "{:?}", explain.nodes[0].label);
+        let explain = explain_query(&mut tx, "DELETE FROM explain_t WHERE id > 3;")
+            .await
+            .unwrap();
+        assert!(
+            explain.nodes[0].label.starts_with("Delete on explain_t"),
+            "{:?}",
+            explain.nodes[0].label
+        );
 
-        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM explain_t").fetch_one(&mut *tx).await.unwrap();
+        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM explain_t")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
         assert_eq!(left, 10, "EXPLAIN ANALYZE must not keep its changes");
     }
 
     #[tokio::test]
     async fn statements_that_cannot_be_explained_report_the_error() {
         let mut conn = PgConnection::connect(&database_url()).await.unwrap();
-        let err = explain_query(&mut conn, "CREATE TABLE nope (id int)").await.unwrap_err();
+        let err = explain_query(&mut conn, "CREATE TABLE nope (id int)")
+            .await
+            .unwrap_err();
         assert!(err.contains("syntax error"), "{err}");
     }
 }

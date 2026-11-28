@@ -2,15 +2,18 @@
 //! Everything runs inside an outer transaction that is rolled back.
 
 use sqlx::{Connection, PgConnection};
-use tableshift::db::postgres::{apply_edits, table_columns, ColumnInfo, EditError, RowEdit};
 use tableshift::db::TableRef;
+use tableshift::db::postgres::{ColumnInfo, EditError, RowEdit, apply_edits, table_columns};
 
 fn database_url() -> String {
     std::env::var("DATABASE_URL").unwrap_or_else(|_| "postgres://localhost/postgres".into())
 }
 
 fn table(name: &str) -> TableRef {
-    TableRef { schema: "tableshift_test".into(), name: name.into() }
+    TableRef {
+        schema: "tableshift_test".into(),
+        name: name.into(),
+    }
 }
 
 fn edit(key: &[&str], column: &str, value: Option<&str>) -> RowEdit {
@@ -20,7 +23,10 @@ fn edit(key: &[&str], column: &str, value: Option<&str>) -> RowEdit {
 fn edit_row(key: &[&str], values: &[(&str, Option<&str>)]) -> RowEdit {
     RowEdit {
         key: key.iter().map(|k| k.to_string()).collect(),
-        values: values.iter().map(|(c, v)| (c.to_string(), v.map(Into::into))).collect(),
+        values: values
+            .iter()
+            .map(|(c, v)| (c.to_string(), v.map(Into::into)))
+            .collect(),
     }
 }
 
@@ -37,7 +43,10 @@ async fn setup(conn: &mut PgConnection) {
         "INSERT INTO tableshift_test.short VALUES (1, 'abc', B'101')",
         "CREATE TABLE tableshift_test.covered (id int, v text, PRIMARY KEY (id) INCLUDE (v))",
     ] {
-        sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&mut *conn).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(&mut *conn)
+            .await
+            .unwrap();
     }
 }
 
@@ -72,11 +81,19 @@ async fn table_columns_reports_types_and_primary_key() {
 
     // INCLUDE columns are stored in the key index but are not part of the key.
     let covered = table_columns(&mut tx, &table("covered")).await.unwrap();
-    let keys: Vec<_> = covered.iter().filter(|c| c.is_primary_key).map(|c| c.name.as_str()).collect();
+    let keys: Vec<_> = covered
+        .iter()
+        .filter(|c| c.is_primary_key)
+        .map(|c| c.name.as_str())
+        .collect();
     assert_eq!(keys, ["id"]);
 
     let pairs = table_columns(&mut tx, &table("pairs")).await.unwrap();
-    let keys: Vec<_> = pairs.iter().filter(|c| c.is_primary_key).map(|c| c.name.as_str()).collect();
+    let keys: Vec<_> = pairs
+        .iter()
+        .filter(|c| c.is_primary_key)
+        .map(|c| c.name.as_str())
+        .collect();
     assert_eq!(keys, ["a", "b"]);
 }
 
@@ -101,7 +118,11 @@ async fn updates_only_the_targeted_cells_including_null_and_quotes() {
     // Values come back as stored, after the server's own normalization (numeric(10,2) rounds).
     assert_eq!(
         updated,
-        vec![vec![Some("O'Brien \"quoted\"".into())], vec![Some("12.35".into())], vec![None]]
+        vec![
+            vec![Some("O'Brien \"quoted\"".into())],
+            vec![Some("12.35".into())],
+            vec![None]
+        ]
     );
     assert_eq!(
         items(&mut tx).await,
@@ -119,7 +140,13 @@ async fn composite_primary_key_targets_one_row() {
     let mut tx = conn.begin().await.unwrap();
     setup(&mut tx).await;
 
-    apply_edits(&mut tx, &table("pairs"), &[edit(&["x", "2"], "note", Some("changed"))]).await.unwrap();
+    apply_edits(
+        &mut tx,
+        &table("pairs"),
+        &[edit(&["x", "2"], "note", Some("changed"))],
+    )
+    .await
+    .unwrap();
 
     let notes: Vec<(String,)> = sqlx::query_as("SELECT note FROM tableshift_test.pairs ORDER BY b")
         .fetch_all(&mut *tx)
@@ -138,7 +165,10 @@ async fn invalid_value_rolls_back_every_edit() {
     let err = apply_edits(
         &mut tx,
         &table("My Items"),
-        &[edit(&["1"], "Label", Some("kept?")), edit(&["2"], "price", Some("not a number"))],
+        &[
+            edit(&["1"], "Label", Some("kept?")),
+            edit(&["2"], "price", Some("not a number")),
+        ],
     )
     .await
     .unwrap_err();
@@ -158,13 +188,19 @@ async fn missing_row_rolls_back_every_edit() {
     let err = apply_edits(
         &mut tx,
         &table("My Items"),
-        &[edit(&["1"], "Label", Some("kept?")), edit(&["99"], "Label", Some("ghost"))],
+        &[
+            edit(&["1"], "Label", Some("kept?")),
+            edit(&["99"], "Label", Some("ghost")),
+        ],
     )
     .await
     .unwrap_err();
 
     assert!(matches!(err, EditError::RowNotFound), "{err}");
-    assert_eq!(err.to_string(), "Row no longer exists or its key changed; no changes were saved");
+    assert_eq!(
+        err.to_string(),
+        "Row no longer exists or its key changed; no changes were saved"
+    );
     assert_eq!(items(&mut tx).await, before);
 }
 
@@ -174,9 +210,14 @@ async fn table_without_primary_key_is_not_editable() {
     let mut tx = conn.begin().await.unwrap();
     setup(&mut tx).await;
 
-    let err = apply_edits(&mut tx, &table("loose"), &[edit(&["a"], "v", Some("b"))]).await.unwrap_err();
+    let err = apply_edits(&mut tx, &table("loose"), &[edit(&["a"], "v", Some("b"))])
+        .await
+        .unwrap_err();
     assert!(matches!(err, EditError::NoPrimaryKey), "{err}");
-    assert_eq!(err.to_string(), "Table has no primary key; editing is disabled");
+    assert_eq!(
+        err.to_string(),
+        "Table has no primary key; editing is disabled"
+    );
 }
 
 #[tokio::test]
@@ -185,11 +226,22 @@ async fn unknown_column_and_wrong_key_length_are_rejected() {
     let mut tx = conn.begin().await.unwrap();
     setup(&mut tx).await;
 
-    let err = apply_edits(&mut tx, &table("My Items"), &[edit(&["1"], "nope", Some("x"))]).await.unwrap_err();
+    let err = apply_edits(
+        &mut tx,
+        &table("My Items"),
+        &[edit(&["1"], "nope", Some("x"))],
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.to_string(), "Unknown column \"nope\"");
 
-    let err = apply_edits(&mut tx, &table("pairs"), &[edit(&["x"], "note", Some("x"))]).await.unwrap_err();
-    assert_eq!(err.to_string(), "Row key has 1 values but the primary key has 2 columns");
+    let err = apply_edits(&mut tx, &table("pairs"), &[edit(&["x"], "note", Some("x"))])
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "Row key has 1 values but the primary key has 2 columns"
+    );
 }
 
 #[tokio::test]
@@ -198,20 +250,29 @@ async fn too_long_value_is_an_error_not_a_silent_truncation() {
     let mut tx = conn.begin().await.unwrap();
     setup(&mut tx).await;
 
-    let err = apply_edits(&mut tx, &table("short"), &[edit(&["1"], "code", Some("abcdefghij"))])
-        .await
-        .unwrap_err();
+    let err = apply_edits(
+        &mut tx,
+        &table("short"),
+        &[edit(&["1"], "code", Some("abcdefghij"))],
+    )
+    .await
+    .unwrap_err();
     assert!(err.to_string().contains("too long"), "{err}");
 
-    let err = apply_edits(&mut tx, &table("short"), &[edit(&["1"], "flags", Some("11111"))])
-        .await
-        .unwrap_err();
+    let err = apply_edits(
+        &mut tx,
+        &table("short"),
+        &[edit(&["1"], "flags", Some("11111"))],
+    )
+    .await
+    .unwrap_err();
     assert!(err.to_string().contains("length"), "{err}");
 
-    let row: (String, String) = sqlx::query_as("SELECT code, flags::text FROM tableshift_test.short")
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap();
+    let row: (String, String) =
+        sqlx::query_as("SELECT code, flags::text FROM tableshift_test.short")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
     assert_eq!(row, ("abc".into(), "101".into()));
 }
 
@@ -224,16 +285,32 @@ async fn every_key_column_of_a_row_can_change_together() {
     let stored = apply_edits(
         &mut tx,
         &table("pairs"),
-        &[edit_row(&["x", "2"], &[("a", Some("y")), ("b", Some("20")), ("note", Some("moved"))])],
+        &[edit_row(
+            &["x", "2"],
+            &[("a", Some("y")), ("b", Some("20")), ("note", Some("moved"))],
+        )],
     )
     .await
     .unwrap();
-    assert_eq!(stored, vec![vec![Some("y".into()), Some("20".into()), Some("moved".into())]]);
+    assert_eq!(
+        stored,
+        vec![vec![
+            Some("y".into()),
+            Some("20".into()),
+            Some("moved".into())
+        ]]
+    );
 
     let rows: Vec<(String, i32, String)> =
         sqlx::query_as("SELECT a, b, note FROM tableshift_test.pairs ORDER BY a, b")
             .fetch_all(&mut *tx)
             .await
             .unwrap();
-    assert_eq!(rows, vec![("x".into(), 1, "first".into()), ("y".into(), 20, "moved".into())]);
+    assert_eq!(
+        rows,
+        vec![
+            ("x".into(), 1, "first".into()),
+            ("y".into(), 20, "moved".into())
+        ]
+    );
 }

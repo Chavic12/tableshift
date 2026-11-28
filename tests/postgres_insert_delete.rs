@@ -2,23 +2,31 @@
 //! Everything runs inside an outer transaction that is rolled back.
 
 use sqlx::{Connection, PgConnection};
-use tableshift::db::postgres::{apply_changes, EditError, RowEdit, RowInsert, TableChanges};
 use tableshift::db::TableRef;
+use tableshift::db::postgres::{EditError, RowEdit, RowInsert, TableChanges, apply_changes};
 
 fn database_url() -> String {
     std::env::var("DATABASE_URL").unwrap_or_else(|_| "postgres://localhost/postgres".into())
 }
 
 fn table(name: &str) -> TableRef {
-    TableRef { schema: "tableshift_test".into(), name: name.into() }
+    TableRef {
+        schema: "tableshift_test".into(),
+        name: name.into(),
+    }
 }
 
 fn values(pairs: &[(&str, Option<&str>)]) -> Vec<(String, Option<String>)> {
-    pairs.iter().map(|(c, v)| (c.to_string(), v.map(Into::into))).collect()
+    pairs
+        .iter()
+        .map(|(c, v)| (c.to_string(), v.map(Into::into)))
+        .collect()
 }
 
 fn insert(pairs: &[(&str, Option<&str>)]) -> RowInsert {
-    RowInsert { values: values(pairs) }
+    RowInsert {
+        values: values(pairs),
+    }
 }
 
 fn key(k: &str) -> Vec<String> {
@@ -36,7 +44,10 @@ async fn setup(conn: &mut PgConnection) {
         "INSERT INTO tableshift_test.tasks (title, code) VALUES ('a', 'A'), ('b', 'B'), ('c', 'C')",
         "CREATE TABLE tableshift_test.loose (v text)",
     ] {
-        sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&mut *conn).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(&mut *conn)
+            .await
+            .unwrap();
     }
 }
 
@@ -57,14 +68,26 @@ async fn insert_returns_the_full_stored_row_with_defaults() {
         inserts: vec![insert(&[("code", Some("NEW"))]), insert(&[])],
         ..Default::default()
     };
-    let result = apply_changes(&mut tx, &table("tasks"), &changes).await.unwrap();
+    let result = apply_changes(&mut tx, &table("tasks"), &changes)
+        .await
+        .unwrap();
 
     // Every column in table order, as text; omitted columns take their defaults.
     assert_eq!(
         result.inserted,
         vec![
-            vec![Some("4".into()), Some("untitled".into()), Some("NEW".into()), Some("false".into())],
-            vec![Some("5".into()), Some("untitled".into()), None, Some("false".into())],
+            vec![
+                Some("4".into()),
+                Some("untitled".into()),
+                Some("NEW".into()),
+                Some("false".into())
+            ],
+            vec![
+                Some("5".into()),
+                Some("untitled".into()),
+                None,
+                Some("false".into())
+            ],
         ]
     );
     assert_eq!(rows(&mut tx).await.len(), 5);
@@ -76,8 +99,13 @@ async fn insert_can_set_explicit_null() {
     let mut tx = conn.begin().await.unwrap();
     setup(&mut tx).await;
 
-    let changes = TableChanges { inserts: vec![insert(&[("done", None)])], ..Default::default() };
-    let result = apply_changes(&mut tx, &table("tasks"), &changes).await.unwrap();
+    let changes = TableChanges {
+        inserts: vec![insert(&[("done", None)])],
+        ..Default::default()
+    };
+    let result = apply_changes(&mut tx, &table("tasks"), &changes)
+        .await
+        .unwrap();
     assert_eq!(result.inserted[0][3], None);
 }
 
@@ -87,8 +115,13 @@ async fn delete_removes_exactly_the_keyed_rows() {
     let mut tx = conn.begin().await.unwrap();
     setup(&mut tx).await;
 
-    let changes = TableChanges { deletes: vec![key("1"), key("3")], ..Default::default() };
-    let result = apply_changes(&mut tx, &table("tasks"), &changes).await.unwrap();
+    let changes = TableChanges {
+        deletes: vec![key("1"), key("3")],
+        ..Default::default()
+    };
+    let result = apply_changes(&mut tx, &table("tasks"), &changes)
+        .await
+        .unwrap();
 
     assert_eq!(result.deleted, 2);
     assert_eq!(rows(&mut tx).await, vec![(2, "b".into(), Some("B".into()))]);
@@ -101,17 +134,26 @@ async fn updates_deletes_and_inserts_apply_together() {
     setup(&mut tx).await;
 
     let changes = TableChanges {
-        updates: vec![RowEdit { key: key("2"), values: values(&[("title", Some("B!"))]) }],
+        updates: vec![RowEdit {
+            key: key("2"),
+            values: values(&[("title", Some("B!"))]),
+        }],
         deletes: vec![key("1")],
         inserts: vec![insert(&[("title", Some("d"))])],
     };
-    let result = apply_changes(&mut tx, &table("tasks"), &changes).await.unwrap();
+    let result = apply_changes(&mut tx, &table("tasks"), &changes)
+        .await
+        .unwrap();
 
     assert_eq!(result.updated, vec![vec![Some("B!".into())]]);
     assert_eq!(result.deleted, 1);
     assert_eq!(
         rows(&mut tx).await,
-        vec![(2, "B!".into(), Some("B".into())), (3, "c".into(), Some("C".into())), (4, "d".into(), None)]
+        vec![
+            (2, "B!".into(), Some("B".into())),
+            (3, "c".into(), Some("C".into())),
+            (4, "d".into(), None)
+        ]
     );
 }
 
@@ -123,12 +165,17 @@ async fn a_failing_insert_rolls_back_every_change() {
     let before = rows(&mut tx).await;
 
     let changes = TableChanges {
-        updates: vec![RowEdit { key: key("2"), values: values(&[("title", Some("changed"))]) }],
+        updates: vec![RowEdit {
+            key: key("2"),
+            values: values(&[("title", Some("changed"))]),
+        }],
         deletes: vec![key("1")],
         // NOT NULL violation.
         inserts: vec![insert(&[("title", None)])],
     };
-    let err = apply_changes(&mut tx, &table("tasks"), &changes).await.unwrap_err();
+    let err = apply_changes(&mut tx, &table("tasks"), &changes)
+        .await
+        .unwrap_err();
 
     assert!(err.to_string().contains("null value"), "{err}");
     assert_eq!(rows(&mut tx).await, before);
@@ -146,7 +193,9 @@ async fn deleting_a_missing_row_rolls_back_every_change() {
         deletes: vec![key("1"), key("99")],
         ..Default::default()
     };
-    let err = apply_changes(&mut tx, &table("tasks"), &changes).await.unwrap_err();
+    let err = apply_changes(&mut tx, &table("tasks"), &changes)
+        .await
+        .unwrap_err();
 
     assert!(matches!(err, EditError::RowNotFound), "{err}");
     assert_eq!(rows(&mut tx).await, before);
@@ -158,8 +207,13 @@ async fn inserted_values_are_checked_not_truncated() {
     let mut tx = conn.begin().await.unwrap();
     setup(&mut tx).await;
 
-    let changes = TableChanges { inserts: vec![insert(&[("code", Some("TOOLONG"))])], ..Default::default() };
-    let err = apply_changes(&mut tx, &table("tasks"), &changes).await.unwrap_err();
+    let changes = TableChanges {
+        inserts: vec![insert(&[("code", Some("TOOLONG"))])],
+        ..Default::default()
+    };
+    let err = apply_changes(&mut tx, &table("tasks"), &changes)
+        .await
+        .unwrap_err();
     assert!(err.to_string().contains("too long"), "{err}");
 }
 
@@ -169,8 +223,13 @@ async fn tables_without_a_primary_key_reject_inserts_and_deletes() {
     let mut tx = conn.begin().await.unwrap();
     setup(&mut tx).await;
 
-    let changes = TableChanges { inserts: vec![insert(&[("v", Some("x"))])], ..Default::default() };
-    let err = apply_changes(&mut tx, &table("loose"), &changes).await.unwrap_err();
+    let changes = TableChanges {
+        inserts: vec![insert(&[("v", Some("x"))])],
+        ..Default::default()
+    };
+    let err = apply_changes(&mut tx, &table("loose"), &changes)
+        .await
+        .unwrap_err();
     assert!(matches!(err, EditError::NoPrimaryKey), "{err}");
 }
 
@@ -180,8 +239,13 @@ async fn unknown_insert_column_is_rejected() {
     let mut tx = conn.begin().await.unwrap();
     setup(&mut tx).await;
 
-    let changes = TableChanges { inserts: vec![insert(&[("nope", Some("x"))])], ..Default::default() };
-    let err = apply_changes(&mut tx, &table("tasks"), &changes).await.unwrap_err();
+    let changes = TableChanges {
+        inserts: vec![insert(&[("nope", Some("x"))])],
+        ..Default::default()
+    };
+    let err = apply_changes(&mut tx, &table("tasks"), &changes)
+        .await
+        .unwrap_err();
     assert_eq!(err.to_string(), "Unknown column \"nope\"");
 }
 
@@ -195,18 +259,31 @@ async fn domain_length_limits_are_errors_not_truncation() {
         "CREATE TABLE tableshift_test.coded (id int PRIMARY KEY, code tableshift_test.short)",
         "INSERT INTO tableshift_test.coded VALUES (1, 'abc')",
     ] {
-        sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&mut *tx).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
     }
 
-    let insert = TableChanges { inserts: vec![insert(&[("id", Some("2")), ("code", Some("abcd"))])], ..Default::default() };
-    let err = apply_changes(&mut tx, &table("coded"), &insert).await.unwrap_err();
+    let insert = TableChanges {
+        inserts: vec![insert(&[("id", Some("2")), ("code", Some("abcd"))])],
+        ..Default::default()
+    };
+    let err = apply_changes(&mut tx, &table("coded"), &insert)
+        .await
+        .unwrap_err();
     assert!(err.to_string().contains("too long"), "{err}");
 
     let update = TableChanges {
-        updates: vec![RowEdit { key: key("1"), values: values(&[("code", Some("wxyz"))]) }],
+        updates: vec![RowEdit {
+            key: key("1"),
+            values: values(&[("code", Some("wxyz"))]),
+        }],
         ..Default::default()
     };
-    let err = apply_changes(&mut tx, &table("coded"), &update).await.unwrap_err();
+    let err = apply_changes(&mut tx, &table("coded"), &update)
+        .await
+        .unwrap_err();
     assert!(err.to_string().contains("too long"), "{err}");
 
     let code: String = sqlx::query_scalar("SELECT code FROM tableshift_test.coded WHERE id = 1")

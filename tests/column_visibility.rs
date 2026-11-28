@@ -47,7 +47,7 @@ fn show_all_restores_every_column() {
 }
 
 mod widths {
-    use tableshift::columns::{fit_widths, MAX_WIDTH, MIN_WIDTH};
+    use tableshift::columns::{MAX_WIDTH, MIN_WIDTH, fit_widths};
 
     fn names(n: &[&str]) -> Vec<String> {
         n.iter().map(|s| s.to_string()).collect()
@@ -61,7 +61,10 @@ mod widths {
     fn width_follows_the_longest_of_header_and_values() {
         let widths = fit_widths(
             &names(&["id", "email"]),
-            &[row(&[Some("1"), Some("customer1@example.com")]), row(&[Some("10"), Some("a@b.c")])],
+            &[
+                row(&[Some("1"), Some("customer1@example.com")]),
+                row(&[Some("10"), Some("a@b.c")]),
+            ],
         );
         // Short column at the minimum; email sized to its longest value.
         assert_eq!(widths[0], MIN_WIDTH);

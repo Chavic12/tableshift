@@ -11,7 +11,9 @@ static MANUAL: AtomicBool = AtomicBool::new(false);
 
 /// Apply the saved preference, or match the OS appearance when there is none.
 pub fn init(window: &mut Window, cx: &mut App) {
-    let saved = app_store::get(cx).and_then(|store| store.config().ok()).and_then(|config| config.theme);
+    let saved = app_store::get(cx)
+        .and_then(|store| store.config().ok())
+        .and_then(|config| config.theme);
     match saved {
         Some(preference) => {
             MANUAL.store(true, Ordering::Relaxed);
@@ -31,7 +33,11 @@ pub fn follow_system(window: &mut Window, cx: &mut App) {
 /// Flip the mode and remember the choice for the next launch.
 pub fn toggle(window: &mut Window, cx: &mut App) {
     MANUAL.store(true, Ordering::Relaxed);
-    let preference = if cx.theme().is_dark() { ThemePreference::Light } else { ThemePreference::Dark };
+    let preference = if cx.theme().is_dark() {
+        ThemePreference::Light
+    } else {
+        ThemePreference::Dark
+    };
     Theme::change(mode_for(preference), Some(window), cx);
     if let Some(store) = app_store::get(cx) {
         // Not being able to remember the theme is not worth interrupting the user.
@@ -43,7 +49,11 @@ pub fn toggle(window: &mut Window, cx: &mut App) {
 
 /// Button text describing the mode a click switches to.
 pub fn toggle_label(cx: &App) -> &'static str {
-    if cx.theme().is_dark() { "Light mode" } else { "Dark mode" }
+    if cx.theme().is_dark() {
+        "Light mode"
+    } else {
+        "Dark mode"
+    }
 }
 
 fn mode_for(preference: ThemePreference) -> ThemeMode {

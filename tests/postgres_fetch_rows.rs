@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use sqlx::{Connection, PgConnection};
-use tableshift::db::{postgres::fetch_rows, RowView, TableRef};
+use tableshift::db::{RowView, TableRef, postgres::fetch_rows};
 
 fn database_url() -> String {
     std::env::var("DATABASE_URL").unwrap_or_else(|_| "postgres://localhost/postgres".into())
@@ -15,7 +15,10 @@ async fn fetches_rows_as_text_with_nulls_and_pages() {
     let mut conn = PgConnection::connect(&database_url()).await.unwrap();
     let mut tx = conn.begin().await.unwrap();
 
-    sqlx::query("CREATE SCHEMA tableshift_test").execute(&mut *tx).await.unwrap();
+    sqlx::query("CREATE SCHEMA tableshift_test")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     sqlx::query(r#"CREATE TABLE tableshift_test."My Items" (id int, "Label" text, price numeric)"#)
         .execute(&mut *tx)
         .await
@@ -27,10 +30,17 @@ async fn fetches_rows_as_text_with_nulls_and_pages() {
     .await
     .unwrap();
 
-    let table = TableRef { schema: "tableshift_test".into(), name: "My Items".into() };
+    let table = TableRef {
+        schema: "tableshift_test".into(),
+        name: "My Items".into(),
+    };
 
-    let first = fetch_rows(&mut tx, &table, &RowView::default(), 2, 0).await.unwrap();
-    let rest = fetch_rows(&mut tx, &table, &RowView::default(), 2, 2).await.unwrap();
+    let first = fetch_rows(&mut tx, &table, &RowView::default(), 2, 0)
+        .await
+        .unwrap();
+    let rest = fetch_rows(&mut tx, &table, &RowView::default(), 2, 2)
+        .await
+        .unwrap();
 
     assert_eq!(first.columns, vec!["id", "Label", "price"]);
     assert_eq!(first.rows.len(), 2);
@@ -63,13 +73,21 @@ async fn pages_follow_the_primary_key_even_after_updates() {
         // An update rewrites the row at the end of the heap.
         "UPDATE tableshift_test.ordered SET v = 'A' WHERE id = 1",
     ] {
-        sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&mut *tx).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
     }
 
-    let table = TableRef { schema: "tableshift_test".into(), name: "ordered".into() };
+    let table = TableRef {
+        schema: "tableshift_test".into(),
+        name: "ordered".into(),
+    };
     let mut ids = Vec::new();
     for offset in 0..4 {
-        let page = fetch_rows(&mut tx, &table, &RowView::default(), 1, offset).await.unwrap();
+        let page = fetch_rows(&mut tx, &table, &RowView::default(), 1, offset)
+            .await
+            .unwrap();
         ids.extend(page.rows.into_iter().map(|row| row[0].clone().unwrap()));
     }
     // Numeric order, not text order ("10" would sort before "2").

@@ -7,7 +7,10 @@ pub struct UndoStack<T> {
 
 impl<T> UndoStack<T> {
     pub fn new(limit: usize) -> Self {
-        Self { items: Vec::new(), limit }
+        Self {
+            items: Vec::new(),
+            limit,
+        }
     }
 
     /// Record a state to return to; past the limit the oldest one is dropped.
@@ -43,7 +46,10 @@ pub struct History<T> {
 
 impl<T> History<T> {
     pub fn new(limit: usize) -> Self {
-        Self { undo: UndoStack::new(limit), redo: UndoStack::new(limit) }
+        Self {
+            undo: UndoStack::new(limit),
+            redo: UndoStack::new(limit),
+        }
     }
 
     /// A new change happened from state `before`; redo steps no longer apply.

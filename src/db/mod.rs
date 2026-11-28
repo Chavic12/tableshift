@@ -103,8 +103,16 @@ impl Filter {
         if op.takes_value() && value.trim().is_empty() {
             return None;
         }
-        let value = if op.takes_value() { value.to_string() } else { String::new() };
-        Some(Self { column: column.to_string(), op, value })
+        let value = if op.takes_value() {
+            value.to_string()
+        } else {
+            String::new()
+        };
+        Some(Self {
+            column: column.to_string(),
+            op,
+            value,
+        })
     }
 }
 
@@ -114,9 +122,14 @@ pub fn group_tables<'a>(tables: &'a [TableRef], filter: &str) -> Vec<(String, Ve
     let filter = filter.trim().to_lowercase();
     let mut groups: Vec<(String, Vec<&TableRef>)> = Vec::new();
     for table in tables.iter().filter(|t| {
-        filter.is_empty() || t.name.to_lowercase().contains(&filter) || t.schema.to_lowercase().contains(&filter)
+        filter.is_empty()
+            || t.name.to_lowercase().contains(&filter)
+            || t.schema.to_lowercase().contains(&filter)
     }) {
-        match groups.iter_mut().find(|(schema, _)| *schema == table.schema) {
+        match groups
+            .iter_mut()
+            .find(|(schema, _)| *schema == table.schema)
+        {
             Some((_, members)) => members.push(table),
             None => groups.push((table.schema.clone(), vec![table])),
         }
@@ -130,7 +143,7 @@ pub fn format_count(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (ix, digit) in digits.chars().enumerate() {
-        if ix > 0 && (digits.len() - ix) % 3 == 0 {
+        if ix > 0 && (digits.len() - ix).is_multiple_of(3) {
             out.push(',');
         }
         out.push(digit);

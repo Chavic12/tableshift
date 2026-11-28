@@ -13,7 +13,10 @@ impl<K: PartialEq, T> Default for TabList<K, T> {
 
 impl<K: PartialEq, T> TabList<K, T> {
     pub fn new() -> Self {
-        Self { items: Vec::new(), active: None }
+        Self {
+            items: Vec::new(),
+            active: None,
+        }
     }
 
     /// Focus the tab with `key` if it is open; otherwise append `make()` and focus it.
@@ -61,11 +64,15 @@ impl<K: PartialEq, T> TabList<K, T> {
     }
 
     pub fn active_mut(&mut self) -> Option<&mut T> {
-        self.active.and_then(|ix| self.items.get_mut(ix)).map(|(_, tab)| tab)
+        self.active
+            .and_then(|ix| self.items.get_mut(ix))
+            .map(|(_, tab)| tab)
     }
 
     pub fn active_key(&self) -> Option<&K> {
-        self.active.and_then(|ix| self.items.get(ix)).and_then(|(key, _)| key.as_ref())
+        self.active
+            .and_then(|ix| self.items.get(ix))
+            .and_then(|(key, _)| key.as_ref())
     }
 
     pub fn get(&self, ix: usize) -> Option<&T> {

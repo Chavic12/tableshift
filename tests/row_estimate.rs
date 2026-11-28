@@ -2,7 +2,7 @@
 
 use sqlx::{Connection, PgConnection};
 use tableshift::db::postgres::estimated_row_count;
-use tableshift::db::{format_count, TableRef};
+use tableshift::db::{TableRef, format_count};
 
 fn database_url() -> String {
     std::env::var("DATABASE_URL").unwrap_or_else(|_| "postgres://localhost/postgres".into())
@@ -17,13 +17,25 @@ async fn estimate_comes_from_statistics_and_is_unknown_before_analyze() {
         "CREATE TABLE tableshift_test.big (id int PRIMARY KEY)",
         "INSERT INTO tableshift_test.big SELECT generate_series(1, 1000)",
     ] {
-        sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&mut *tx).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
     }
-    let table = TableRef { schema: "tableshift_test".into(), name: "big".into() };
+    let table = TableRef {
+        schema: "tableshift_test".into(),
+        name: "big".into(),
+    };
 
     assert_eq!(estimated_row_count(&mut tx, &table).await.unwrap(), None);
-    sqlx::query("ANALYZE tableshift_test.big").execute(&mut *tx).await.unwrap();
-    assert_eq!(estimated_row_count(&mut tx, &table).await.unwrap(), Some(1000));
+    sqlx::query("ANALYZE tableshift_test.big")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(
+        estimated_row_count(&mut tx, &table).await.unwrap(),
+        Some(1000)
+    );
 }
 
 #[test]

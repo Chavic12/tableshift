@@ -4,12 +4,16 @@ use tableshift::sql_format::format_sql;
 
 #[test]
 fn keywords_are_uppercased_and_clauses_start_lines() {
-    let formatted = format_sql("select id, name from customers where country = 'Spain' order by name");
+    let formatted =
+        format_sql("select id, name from customers where country = 'Spain' order by name");
     let lines: Vec<&str> = formatted.lines().map(str::trim_start).collect();
     assert!(lines.iter().any(|l| l.starts_with("SELECT")), "{formatted}");
     assert!(lines.iter().any(|l| l.starts_with("FROM")), "{formatted}");
     assert!(lines.iter().any(|l| l.starts_with("WHERE")), "{formatted}");
-    assert!(lines.iter().any(|l| l.starts_with("ORDER BY")), "{formatted}");
+    assert!(
+        lines.iter().any(|l| l.starts_with("ORDER BY")),
+        "{formatted}"
+    );
 }
 
 #[test]
@@ -25,7 +29,10 @@ fn postgres_syntax_survives() {
     let formatted = format_sql("select data->>'name', tags[1], id::text from items");
     assert!(formatted.contains("->>"), "{formatted}");
     assert!(formatted.contains("tags[1]"), "{formatted}");
-    assert!(formatted.contains("::text") || formatted.contains(":: text"), "{formatted}");
+    assert!(
+        formatted.contains("::text") || formatted.contains(":: text"),
+        "{formatted}"
+    );
 }
 
 #[test]

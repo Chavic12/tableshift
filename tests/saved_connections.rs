@@ -15,7 +15,10 @@ fn settings(password: &str) -> ConnectionSettings {
 }
 
 fn store_in(dir: &tempfile::TempDir) -> Store<MemorySecrets> {
-    Store::new(ConfigFile::at(dir.path().join("config.json")), MemorySecrets::default())
+    Store::new(
+        ConfigFile::at(dir.path().join("config.json")),
+        MemorySecrets::default(),
+    )
 }
 
 #[test]
@@ -30,10 +33,15 @@ fn missing_config_file_means_no_connections_and_no_theme() {
 fn saved_connection_survives_a_reload_with_its_password() {
     let dir = tempfile::tempdir().unwrap();
     let store = store_in(&dir);
-    let saved = store.save_connection("Shop prod", &settings("secret"), None).unwrap();
+    let saved = store
+        .save_connection("Shop prod", &settings("secret"), None)
+        .unwrap();
 
     // A fresh file handle on the same path sees the connection.
-    let reloaded = Store::new(ConfigFile::at(dir.path().join("config.json")), store.into_secrets());
+    let reloaded = Store::new(
+        ConfigFile::at(dir.path().join("config.json")),
+        store.into_secrets(),
+    );
     let config = reloaded.config().unwrap();
     assert_eq!(config.connections, vec![saved.clone()]);
     assert_eq!(saved.name, "Shop prod");
@@ -43,7 +51,9 @@ fn saved_connection_survives_a_reload_with_its_password() {
 #[test]
 fn password_is_never_written_to_the_config_file() {
     let dir = tempfile::tempdir().unwrap();
-    store_in(&dir).save_connection("Shop prod", &settings("s3cr3t-value"), None).unwrap();
+    store_in(&dir)
+        .save_connection("Shop prod", &settings("s3cr3t-value"), None)
+        .unwrap();
     let json = std::fs::read_to_string(dir.path().join("config.json")).unwrap();
     assert!(json.contains("db.internal"));
     assert!(!json.contains("s3cr3t-value"), "{json}");
@@ -53,7 +63,9 @@ fn password_is_never_written_to_the_config_file() {
 fn saving_under_an_existing_name_replaces_it() {
     let dir = tempfile::tempdir().unwrap();
     let store = store_in(&dir);
-    let first = store.save_connection("Shop", &settings("old"), None).unwrap();
+    let first = store
+        .save_connection("Shop", &settings("old"), None)
+        .unwrap();
     let mut changed = settings("new");
     changed.database = "shop_v2".into();
     let second = store.save_connection("Shop", &changed, None).unwrap();
@@ -67,7 +79,9 @@ fn saving_under_an_existing_name_replaces_it() {
 #[test]
 fn blank_name_is_rejected() {
     let dir = tempfile::tempdir().unwrap();
-    let err = store_in(&dir).save_connection("   ", &settings("x"), None).unwrap_err();
+    let err = store_in(&dir)
+        .save_connection("   ", &settings("x"), None)
+        .unwrap_err();
     assert_eq!(err, "Name is required");
     assert!(!dir.path().join("config.json").exists());
 }
@@ -76,7 +90,9 @@ fn blank_name_is_rejected() {
 fn empty_password_removes_the_stored_secret() {
     let dir = tempfile::tempdir().unwrap();
     let store = store_in(&dir);
-    let saved = store.save_connection("Shop", &settings("secret"), None).unwrap();
+    let saved = store
+        .save_connection("Shop", &settings("secret"), None)
+        .unwrap();
     store.save_connection("Shop", &settings(""), None).unwrap();
     assert_eq!(store.secrets().get(&saved.id).unwrap(), None);
     assert_eq!(store.settings_for(&saved).unwrap().password, "");
@@ -124,8 +140,13 @@ fn theme_preference_persists_alongside_connections() {
 fn config_file_is_only_readable_by_the_owner() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
-    store_in(&dir).save_connection("Shop", &settings("x"), None).unwrap();
-    let mode = std::fs::metadata(dir.path().join("config.json")).unwrap().permissions().mode();
+    store_in(&dir)
+        .save_connection("Shop", &settings("x"), None)
+        .unwrap();
+    let mode = std::fs::metadata(dir.path().join("config.json"))
+        .unwrap()
+        .permissions()
+        .mode();
     assert_eq!(mode & 0o777, 0o600);
 }
 
@@ -138,8 +159,13 @@ fn stale_temp_file_does_not_leak_its_permissions() {
     std::fs::write(&tmp, "stale").unwrap();
     std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644)).unwrap();
 
-    store_in(&dir).save_connection("Shop", &settings("x"), None).unwrap();
-    let mode = std::fs::metadata(dir.path().join("config.json")).unwrap().permissions().mode();
+    store_in(&dir)
+        .save_connection("Shop", &settings("x"), None)
+        .unwrap();
+    let mode = std::fs::metadata(dir.path().join("config.json"))
+        .unwrap()
+        .permissions()
+        .mode();
     assert_eq!(mode & 0o777, 0o600);
 }
 
@@ -176,12 +202,22 @@ fn a_connection_keeps_its_environment() {
     use tableshift::store::Environment;
     let dir = tempfile::tempdir().unwrap();
     let store = store_in(&dir);
-    let saved = store.save_connection("Shop", &settings("x"), Some(Environment::Production)).unwrap();
+    let saved = store
+        .save_connection("Shop", &settings("x"), Some(Environment::Production))
+        .unwrap();
     assert_eq!(saved.environment, Some(Environment::Production));
-    assert_eq!(store.config().unwrap().connections[0].environment, Some(Environment::Production));
+    assert_eq!(
+        store.config().unwrap().connections[0].environment,
+        Some(Environment::Production)
+    );
     // Saving again with another environment replaces it.
-    store.save_connection("Shop", &settings("x"), Some(Environment::Staging)).unwrap();
-    assert_eq!(store.config().unwrap().connections[0].environment, Some(Environment::Staging));
+    store
+        .save_connection("Shop", &settings("x"), Some(Environment::Staging))
+        .unwrap();
+    assert_eq!(
+        store.config().unwrap().connections[0].environment,
+        Some(Environment::Staging)
+    );
 }
 
 #[test]
@@ -195,7 +231,9 @@ fn connections_saved_before_environments_load_without_one() {
     let config = store_in(&dir).config().unwrap();
     assert_eq!(config.connections[0].environment, None);
     // And an untagged connection writes no environment key.
-    store_in(&dir).save_connection("Plain", &settings("x"), None).unwrap();
+    store_in(&dir)
+        .save_connection("Plain", &settings("x"), None)
+        .unwrap();
     let text = std::fs::read_to_string(dir.path().join("config.json")).unwrap();
     assert!(!text.contains("environment"), "{text}");
 }

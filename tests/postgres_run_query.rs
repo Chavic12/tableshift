@@ -24,16 +24,24 @@ async fn select_returns_columns_and_text_values_of_any_type() {
     .unwrap();
 
     assert_eq!(out.page.columns, vec!["n", "t", "empty", "b", "j"]);
-    assert_eq!(out.page.rows, vec![vec![s("1"), s("hi"), None, s("t"), s("{\"a\": 1}")]]);
+    assert_eq!(
+        out.page.rows,
+        vec![vec![s("1"), s("hi"), None, s("t"), s("{\"a\": 1}")]]
+    );
     assert!(!out.truncated);
 }
 
 #[tokio::test]
 async fn caps_rows_and_flags_truncation() {
     let mut conn = PgConnection::connect(&database_url()).await.unwrap();
-    let out = run_query(&mut conn, "SELECT g FROM generate_series(1, 10) g", 3).await.unwrap();
+    let out = run_query(&mut conn, "SELECT g FROM generate_series(1, 10) g", 3)
+        .await
+        .unwrap();
 
-    assert_eq!(out.page.rows, vec![vec![s("1")], vec![s("2")], vec![s("3")]]);
+    assert_eq!(
+        out.page.rows,
+        vec![vec![s("1")], vec![s("2")], vec![s("3")]]
+    );
     assert!(out.truncated);
 }
 

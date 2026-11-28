@@ -6,7 +6,9 @@ use tableshift::json_view::{is_json_type, pretty_json, validate_json};
 fn objects_and_arrays_are_indented_keeping_key_order() {
     assert_eq!(
         pretty_json(r#"{"zeta": 1, "alpha": [1, 2], "nested": {"b": null}}"#).as_deref(),
-        Some("{\n  \"zeta\": 1,\n  \"alpha\": [\n    1,\n    2\n  ],\n  \"nested\": {\n    \"b\": null\n  }\n}")
+        Some(
+            "{\n  \"zeta\": 1,\n  \"alpha\": [\n    1,\n    2\n  ],\n  \"nested\": {\n    \"b\": null\n  }\n}"
+        )
     );
     assert_eq!(pretty_json("[]").as_deref(), Some("[]"));
 }
@@ -51,7 +53,11 @@ mod field_display {
     fn json_in_any_column_is_pretty_and_multiline() {
         let shown = field_display(Some(r#"[{"title":"","name":"Bloque 6"}]"#));
         assert!(shown.json && shown.multiline);
-        assert!(shown.text.starts_with("[\n  {\n    \"title\": \"\""), "{}", shown.text);
+        assert!(
+            shown.text.starts_with("[\n  {\n    \"title\": \"\""),
+            "{}",
+            shown.text
+        );
     }
 
     #[test]

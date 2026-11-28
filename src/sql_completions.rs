@@ -4,7 +4,7 @@ use std::rc::Rc;
 use gpui_kit::component::input::{CompletionProvider, Rope};
 use gpui_kit::*;
 use lsp_types::{CompletionContext, CompletionItem, CompletionItemKind, CompletionResponse};
-use tableshift::completion::{suggest, SchemaIndex, SuggestionKind};
+use tableshift::completion::{SchemaIndex, SuggestionKind, suggest};
 
 /// Feeds the SQL editor's completion menu from the connection's schema.
 pub struct SqlCompletions {
@@ -40,6 +40,9 @@ impl CompletionProvider for SqlCompletions {
 
     /// Typing identifier characters or a `.` (for `alias.column`) opens or refines the menu.
     fn is_completion_trigger(&self, _offset: usize, new_text: &str, _cx: &mut App) -> bool {
-        !new_text.is_empty() && new_text.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.')
+        !new_text.is_empty()
+            && new_text
+                .chars()
+                .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
     }
 }

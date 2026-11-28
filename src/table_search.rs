@@ -17,7 +17,9 @@ fn fit(text: &str, query: &str) -> Option<u8> {
     if text.starts_with(query) {
         return Some(1);
     }
-    let word_start = text.match_indices(query).any(|(at, _)| matches!(text.as_bytes()[at - 1], b'_' | b'.'));
+    let word_start = text
+        .match_indices(query)
+        .any(|(at, _)| matches!(text.as_bytes()[at - 1], b'_' | b'.'));
     if word_start {
         return Some(2);
     }
@@ -41,7 +43,11 @@ pub fn rank_tables(tables: &[TableRef], query: &str) -> Vec<usize> {
                     (a, b) => a.or(b),
                 }
             }?;
-            let length = if query.is_empty() { 0 } else { table.name.len() };
+            let length = if query.is_empty() {
+                0
+            } else {
+                table.name.len()
+            };
             Some((tier, length, full.to_lowercase(), ix))
         })
         .collect();

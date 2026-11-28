@@ -1,50 +1,131 @@
 # tableshift
 
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Homebrew](https://img.shields.io/badge/homebrew-chavic12%2Ftap-orange.svg)](https://github.com/Chavic12/homebrew-tap)
+![Platform](https://img.shields.io/badge/platform-macOS-lightgrey.svg)
+
 A fast, minimal PostgreSQL client for macOS, written in Rust with [GPUI](https://www.gpui.rs).
+Native rendering, keyboard first, and careful with your data: edits are staged, reviewed and
+saved in one transaction.
+
+## Contents
+
+- [Features](#features)
+- [Install](#install)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+- [Where data is kept](#where-data-is-kept)
+- [Build from source](#build-from-source)
+- [Project layout](#project-layout)
+- [Contributing](#contributing)
+- [License](#license)
 
 ## Features
 
-- **Browse and edit tables**: virtualized grid, sort and filter, inline cell editing, add and delete rows, undo / redo, all saved in one transaction.
-- **SQL editor**: autocompletion, run the statement under the cursor (⌘↵) or all of them (⌘⇧↵), format (⌘I), cancel (⌘.), query history and saved queries.
-- **EXPLAIN** (⌘E): the plan with time per step and misestimated rows flagged; changes are rolled back.
-- **Structure view**: columns, indexes, foreign keys and the tables that reference this one, linked.
-- **Import and export**: CSV import with preview in one transaction; export tables, selections or results as CSV or typed JSON.
-- **Connections**: saved connections with passwords in the macOS Keychain, switching from the title bar, and a color per environment (local, development, staging, production).
-- **Keyboard first**: ⌘P opens a table by name, ⌘/ lists every shortcut.
+**Browse and edit**
+- Virtualized grid that loads rows page by page, with sort, filters and column visibility.
+- Inline cell editing, new rows, deletions, Set NULL, undo / redo, all saved in one transaction.
+- Select several rows (⌘-click, ⇧-click, ⇧↑/⇧↓) to delete, copy or export them together.
+- Details panel with every field of the selected row, a JSON inspector, and foreign keys you can follow.
+
+**Query**
+- SQL editor with schema-aware autocompletion.
+- Run the statement under the cursor (⌘↵) or all of them (⌘⇧↵), format (⌘I), cancel (⌘.).
+- Query history and saved queries per connection.
+- EXPLAIN (⌘E): the plan with time per step and misestimated rows flagged; changes are rolled back.
+
+**Understand the schema**
+- Structure view: columns, indexes, foreign keys and the tables that reference this one, all linked.
+- ⌘P opens any table by name.
+
+**Move data**
+- CSV import with a column mapping preview, in one transaction: a bad row imports nothing and the error names the file line.
+- Export tables, selections or query results as CSV or typed JSON.
+
+**Connections**
+- Saved connections; passwords stay in the macOS Keychain.
+- Switch connections from the title bar without disconnecting.
+- A color per environment (local, development, staging, production), so production is hard to mistake.
 
 ## Install
+
+With [Homebrew](https://brew.sh):
 
 ```sh
 brew install chavic12/tap/tableshift
 ```
 
-Homebrew builds it from source; the first install takes a few minutes. Then run:
+Homebrew builds it from source, so the first install takes a few minutes. Then run:
 
 ```sh
 tableshift
 ```
 
+To update later: `brew upgrade tableshift`.
+
+## Keyboard shortcuts
+
+Press **⌘/** in the app to see all of them. The most used:
+
+| Keys | Action |
+|---|---|
+| ⌘P | Open a table by name |
+| ⌘T / ⌘W | New query tab / close tab |
+| ⌘↵ / ⌘⇧↵ | Run the statement under the cursor / run all |
+| ⌘E | Explain the statement |
+| ⌘S | Save table changes, or save the query |
+| ⌘Z / ⌘⇧Z | Undo / redo an unsaved change |
+| ⌫ | Mark the selected rows for deletion |
+| ⌘C / ⌘⇧C | Copy the selected rows / copy them as INSERT |
+
+## Where data is kept
+
+| What | Where |
+|---|---|
+| Saved connections (never passwords) | `~/Library/Application Support/tableshift/config.json` |
+| Passwords | macOS Keychain, service `tableshift` |
+| Query history and saved queries | Next to the config, readable only by you (0600) |
+
+Nothing is sent anywhere except to the databases you connect to.
+
 ## Build from source
 
-Requires Rust (stable) and the Xcode Command Line Tools.
+Requirements: macOS, Rust (stable) and the Xcode Command Line Tools.
 
 ```sh
-cargo build --release
-./target/release/tableshift
+git clone https://github.com/Chavic12/tableshift.git
+cd tableshift
+cargo run --release
 ```
 
-Tests that touch the database use `DATABASE_URL` (default `postgres://localhost/postgres`) and roll back everything they create:
+Tests that touch a database use `DATABASE_URL` (default `postgres://localhost/postgres`). They run
+inside transactions that are rolled back, so they leave nothing behind:
 
 ```sh
 cargo test
 ```
 
-## Where data is kept
+## Project layout
 
-- Saved connections (never passwords): `~/Library/Application Support/tableshift/config.json`
-- Passwords: macOS Keychain, service `tableshift`
-- Query history and saved queries: next to the config, readable only by you
+The code is split so that everything that can be tested without a window lives in the library.
+
+| Path | What it holds |
+|---|---|
+| `src/lib.rs` and its modules | Pure logic, no UI: SQL splitting and formatting, autocompletion, CSV import, CSV and JSON export, EXPLAIN parsing, row selection, table search, undo history, saved state |
+| `src/db/` | PostgreSQL access: reading pages, applying edits, structure, COPY import, exports |
+| `src/main.rs` | The app window, title bar, sidebar, tabs and the shortcuts sheet |
+| `src/tab_view.rs`, `src/rows_table.rs` | A tab: SQL editor, grid, toolbar, structure view, import panel |
+| `src/connect_form.rs` | The start screen and saved connections |
+| `tests/` | Integration tests, one file per feature |
+
+## Contributing
+
+Contributions are welcome: bug reports, ideas and pull requests. Read
+[CONTRIBUTING.md](CONTRIBUTING.md) for how to set up, the testing rules and how to send a change.
+
+Found a security problem? Please report it privately through
+[GitHub security advisories](https://github.com/Chavic12/tableshift/security/advisories/new)
+instead of opening a public issue.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE) © Chavic12

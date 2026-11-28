@@ -8,12 +8,16 @@ pub struct ColumnVisibility {
 
 impl ColumnVisibility {
     pub fn new(count: usize) -> Self {
-        Self { hidden: vec![false; count] }
+        Self {
+            hidden: vec![false; count],
+        }
     }
 
     /// Real indices of the shown columns, in table order.
     pub fn visible(&self) -> Vec<usize> {
-        (0..self.hidden.len()).filter(|ix| !self.hidden[*ix]).collect()
+        (0..self.hidden.len())
+            .filter(|ix| !self.hidden[*ix])
+            .collect()
     }
 
     /// Real column at an on-screen position.
@@ -31,7 +35,9 @@ impl ColumnVisibility {
 
     /// Show or hide a column. Hiding the last shown column is refused (returns false).
     pub fn toggle(&mut self, col_ix: usize) -> bool {
-        let Some(hidden) = self.hidden.get(col_ix).copied() else { return false };
+        let Some(hidden) = self.hidden.get(col_ix).copied() else {
+            return false;
+        };
         if !hidden && self.hidden_count() + 1 == self.hidden.len() {
             return false;
         }

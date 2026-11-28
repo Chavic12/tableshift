@@ -19,22 +19,38 @@ fn values_keep_their_type_when_the_column_type_is_known() {
         (Some("not json"), Some("json"), "\"not json\""),
         // Text stays text, even when it looks like a number.
         (Some("01234"), Some("text"), "\"01234\""),
-        (Some("say \"hi\"\nñ"), Some("character varying(20)"), r#""say \"hi\"\nñ""#),
+        (
+            Some("say \"hi\"\nñ"),
+            Some("character varying(20)"),
+            r#""say \"hi\"\nñ""#,
+        ),
         // Unknown type (query results): text.
         (Some("42"), None, "\"42\""),
         (Some("{1,2}"), Some("integer[]"), "\"{1,2}\""),
     ];
     for &(value, data_type, expected) in cases {
-        assert_eq!(json_value(value, data_type), expected, "{value:?} as {data_type:?}");
+        assert_eq!(
+            json_value(value, data_type),
+            expected,
+            "{value:?} as {data_type:?}"
+        );
     }
 }
 
 #[test]
 fn rows_become_an_array_of_objects_one_per_line() {
     let columns = vec!["id".to_string(), "name".to_string(), "active".to_string()];
-    let types = vec![Some("integer".to_string()), Some("text".to_string()), Some("boolean".to_string())];
+    let types = vec![
+        Some("integer".to_string()),
+        Some("text".to_string()),
+        Some("boolean".to_string()),
+    ];
     let rows = vec![
-        vec![Some("1".to_string()), Some("Ana".to_string()), Some("true".to_string())],
+        vec![
+            Some("1".to_string()),
+            Some("Ana".to_string()),
+            Some("true".to_string()),
+        ],
         vec![Some("2".to_string()), None, Some("false".to_string())],
     ];
     let mut out = Vec::new();
@@ -59,7 +75,8 @@ mod database {
 
     #[tokio::test]
     async fn a_table_exports_as_typed_json_across_pages() {
-        let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| "postgres://localhost/postgres".into());
+        let url = std::env::var("DATABASE_URL")
+            .unwrap_or_else(|_| "postgres://localhost/postgres".into());
         let mut conn = PgConnection::connect(&url).await.unwrap();
         let mut tx = conn.begin().await.unwrap();
         for sql in [
@@ -71,14 +88,25 @@ mod database {
                 (2, NULL, false, NULL, 'say "hi"'),
                 (3, 0.50, NULL, '[1, 2]', NULL)"#,
         ] {
-            sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&mut *tx).await.unwrap();
+            sqlx::query(sqlx::AssertSqlSafe(sql))
+                .execute(&mut *tx)
+                .await
+                .unwrap();
         }
-        let table = TableRef { schema: "tableshift_test".into(), name: "items".into() };
-        let view = RowView { sort: Some(("id".into(), SortOrder::Descending)), filters: Vec::new() };
+        let table = TableRef {
+            schema: "tableshift_test".into(),
+            name: "items".into(),
+        };
+        let view = RowView {
+            sort: Some(("id".into(), SortOrder::Descending)),
+            filters: Vec::new(),
+        };
 
         let mut out = Vec::new();
         // Page size 2 so the three rows span two pages.
-        let count = export_table_json(&mut tx, &table, &view, 2, &mut out).await.unwrap();
+        let count = export_table_json(&mut tx, &table, &view, 2, &mut out)
+            .await
+            .unwrap();
         assert_eq!(count, 3);
         let parsed: serde_json::Value = serde_json::from_slice(&out).unwrap();
         assert_eq!(

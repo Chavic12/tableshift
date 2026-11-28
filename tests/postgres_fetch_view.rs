@@ -10,7 +10,10 @@ fn database_url() -> String {
 }
 
 fn table() -> TableRef {
-    TableRef { schema: "tableshift_test".into(), name: "items".into() }
+    TableRef {
+        schema: "tableshift_test".into(),
+        name: "items".into(),
+    }
 }
 
 async fn setup(conn: &mut PgConnection) {
@@ -20,12 +23,22 @@ async fn setup(conn: &mut PgConnection) {
         "INSERT INTO tableshift_test.items VALUES \
             (1, 'Apple', 10), (2, 'banana', 2), (3, '50% off', NULL), (4, 'Pineapple', 10), (5, NULL, 7)",
     ] {
-        sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&mut *conn).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(&mut *conn)
+            .await
+            .unwrap();
     }
 }
 
 fn filter(column: &str, op: FilterOp, value: &str) -> RowView {
-    RowView { sort: None, filters: vec![Filter { column: column.into(), op, value: value.into() }] }
+    RowView {
+        sort: None,
+        filters: vec![Filter {
+            column: column.into(),
+            op,
+            value: value.into(),
+        }],
+    }
 }
 
 /// First column (id) of every returned row.
@@ -45,11 +58,17 @@ async fn sorts_by_a_column_numerically_with_the_key_breaking_ties() {
     let mut tx = conn.begin().await.unwrap();
     setup(&mut tx).await;
 
-    let desc = RowView { sort: Some(("qty".into(), SortOrder::Descending)), filters: vec![] };
+    let desc = RowView {
+        sort: Some(("qty".into(), SortOrder::Descending)),
+        filters: vec![],
+    };
     // Descending puts NULL first (PostgreSQL default); ties on qty=10 fall back to id.
     assert_eq!(ids(&mut tx, &desc).await, ["3", "1", "4", "5", "2"]);
 
-    let asc = RowView { sort: Some(("qty".into(), SortOrder::Ascending)), filters: vec![] };
+    let asc = RowView {
+        sort: Some(("qty".into(), SortOrder::Ascending)),
+        filters: vec![],
+    };
     assert_eq!(ids(&mut tx, &asc).await, ["2", "5", "1", "4", "3"]);
 }
 
@@ -59,14 +78,35 @@ async fn filters_with_each_operator() {
     let mut tx = conn.begin().await.unwrap();
     setup(&mut tx).await;
 
-    assert_eq!(ids(&mut tx, &filter("qty", FilterOp::Equals, "10")).await, ["1", "4"]);
+    assert_eq!(
+        ids(&mut tx, &filter("qty", FilterOp::Equals, "10")).await,
+        ["1", "4"]
+    );
     // SQL semantics: NULL is neither equal nor not-equal to a value.
-    assert_eq!(ids(&mut tx, &filter("qty", FilterOp::NotEquals, "10")).await, ["2", "5"]);
-    assert_eq!(ids(&mut tx, &filter("qty", FilterOp::GreaterThan, "5")).await, ["1", "4", "5"]);
-    assert_eq!(ids(&mut tx, &filter("qty", FilterOp::LessThan, "5")).await, ["2"]);
-    assert_eq!(ids(&mut tx, &filter("name", FilterOp::Contains, "APPLE")).await, ["1", "4"]);
-    assert_eq!(ids(&mut tx, &filter("name", FilterOp::IsNull, "")).await, ["5"]);
-    assert_eq!(ids(&mut tx, &filter("qty", FilterOp::IsNotNull, "")).await, ["1", "2", "4", "5"]);
+    assert_eq!(
+        ids(&mut tx, &filter("qty", FilterOp::NotEquals, "10")).await,
+        ["2", "5"]
+    );
+    assert_eq!(
+        ids(&mut tx, &filter("qty", FilterOp::GreaterThan, "5")).await,
+        ["1", "4", "5"]
+    );
+    assert_eq!(
+        ids(&mut tx, &filter("qty", FilterOp::LessThan, "5")).await,
+        ["2"]
+    );
+    assert_eq!(
+        ids(&mut tx, &filter("name", FilterOp::Contains, "APPLE")).await,
+        ["1", "4"]
+    );
+    assert_eq!(
+        ids(&mut tx, &filter("name", FilterOp::IsNull, "")).await,
+        ["5"]
+    );
+    assert_eq!(
+        ids(&mut tx, &filter("qty", FilterOp::IsNotNull, "")).await,
+        ["1", "2", "4", "5"]
+    );
 }
 
 #[tokio::test]
@@ -75,10 +115,27 @@ async fn contains_treats_wildcards_and_quotes_literally() {
     let mut tx = conn.begin().await.unwrap();
     setup(&mut tx).await;
 
-    assert_eq!(ids(&mut tx, &filter("name", FilterOp::Contains, "50%")).await, ["3"]);
-    assert_eq!(ids(&mut tx, &filter("name", FilterOp::Contains, "%")).await, ["3"]);
-    assert!(ids(&mut tx, &filter("name", FilterOp::Contains, "_")).await.is_empty());
-    assert!(ids(&mut tx, &filter("name", FilterOp::Contains, "'; DROP TABLE x; --")).await.is_empty());
+    assert_eq!(
+        ids(&mut tx, &filter("name", FilterOp::Contains, "50%")).await,
+        ["3"]
+    );
+    assert_eq!(
+        ids(&mut tx, &filter("name", FilterOp::Contains, "%")).await,
+        ["3"]
+    );
+    assert!(
+        ids(&mut tx, &filter("name", FilterOp::Contains, "_"))
+            .await
+            .is_empty()
+    );
+    assert!(
+        ids(
+            &mut tx,
+            &filter("name", FilterOp::Contains, "'; DROP TABLE x; --")
+        )
+        .await
+        .is_empty()
+    );
 }
 
 #[tokio::test]
@@ -89,11 +146,20 @@ async fn filter_sort_and_paging_combine() {
 
     let view = RowView {
         sort: Some(("qty".into(), SortOrder::Ascending)),
-        filters: vec![Filter { column: "name".into(), op: FilterOp::IsNotNull, value: String::new() }],
+        filters: vec![Filter {
+            column: "name".into(),
+            op: FilterOp::IsNotNull,
+            value: String::new(),
+        }],
     };
     let first = fetch_rows(&mut tx, &table(), &view, 2, 0).await.unwrap();
     let rest = fetch_rows(&mut tx, &table(), &view, 2, 2).await.unwrap();
-    let ids: Vec<_> = first.rows.iter().chain(&rest.rows).map(|row| row[0].clone().unwrap()).collect();
+    let ids: Vec<_> = first
+        .rows
+        .iter()
+        .chain(&rest.rows)
+        .map(|row| row[0].clone().unwrap())
+        .collect();
     // Ascending puts NULL qty last; the key breaks the tie between the two qty=10 rows.
     assert_eq!(ids, ["2", "1", "4", "3"]);
 }
@@ -104,9 +170,15 @@ async fn value_of_the_wrong_type_is_a_clear_error() {
     let mut tx = conn.begin().await.unwrap();
     setup(&mut tx).await;
 
-    let err = fetch_rows(&mut tx, &table(), &filter("qty", FilterOp::Equals, "ten"), 10, 0)
-        .await
-        .unwrap_err();
+    let err = fetch_rows(
+        &mut tx,
+        &table(),
+        &filter("qty", FilterOp::Equals, "ten"),
+        10,
+        0,
+    )
+    .await
+    .unwrap_err();
     assert!(err.to_string().contains("integer"), "{err}");
 }
 
@@ -116,13 +188,24 @@ async fn unknown_column_is_rejected() {
     let mut tx = conn.begin().await.unwrap();
     setup(&mut tx).await;
 
-    let sort = RowView { sort: Some(("nope".into(), SortOrder::Ascending)), filters: vec![] };
-    let err = fetch_rows(&mut tx, &table(), &sort, 10, 0).await.unwrap_err();
-    assert!(err.to_string().contains("nope"), "{err}");
-
-    let err = fetch_rows(&mut tx, &table(), &filter("x\"; --", FilterOp::Equals, "1"), 10, 0)
+    let sort = RowView {
+        sort: Some(("nope".into(), SortOrder::Ascending)),
+        filters: vec![],
+    };
+    let err = fetch_rows(&mut tx, &table(), &sort, 10, 0)
         .await
         .unwrap_err();
+    assert!(err.to_string().contains("nope"), "{err}");
+
+    let err = fetch_rows(
+        &mut tx,
+        &table(),
+        &filter("x\"; --", FilterOp::Equals, "1"),
+        10,
+        0,
+    )
+    .await
+    .unwrap_err();
     assert!(err.to_string().contains("x\"; --"), "{err}");
 }
 
@@ -131,10 +214,16 @@ async fn contains_works_without_standard_conforming_strings() {
     // Fresh connection: sqlx caches prepared statements per connection.
     let mut conn = PgConnection::connect(&database_url()).await.unwrap();
     let mut tx = conn.begin().await.unwrap();
-    sqlx::query("SET LOCAL standard_conforming_strings = off").execute(&mut *tx).await.unwrap();
+    sqlx::query("SET LOCAL standard_conforming_strings = off")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     setup(&mut tx).await;
 
-    assert_eq!(ids(&mut tx, &filter("name", FilterOp::Contains, "50%")).await, ["3"]);
+    assert_eq!(
+        ids(&mut tx, &filter("name", FilterOp::Contains, "50%")).await,
+        ["3"]
+    );
 }
 
 #[tokio::test]
@@ -142,12 +231,19 @@ async fn several_conditions_combine_with_and() {
     let mut conn = PgConnection::connect(&database_url()).await.unwrap();
     let mut tx = conn.begin().await.unwrap();
     setup(&mut tx).await;
-    let cond = |column: &str, op, value: &str| Filter { column: column.into(), op, value: value.into() };
+    let cond = |column: &str, op, value: &str| Filter {
+        column: column.into(),
+        op,
+        value: value.into(),
+    };
 
     // Two value conditions: parameters $3 and $4.
     let view = RowView {
         sort: None,
-        filters: vec![cond("qty", FilterOp::Equals, "10"), cond("name", FilterOp::Contains, "pine")],
+        filters: vec![
+            cond("qty", FilterOp::Equals, "10"),
+            cond("name", FilterOp::Contains, "pine"),
+        ],
     };
     assert_eq!(ids(&mut tx, &view).await, ["4"]);
 

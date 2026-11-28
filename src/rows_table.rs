@@ -1,20 +1,20 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use gpui_kit::assets::IconName as AssetIcon;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::component::table::{Column, ColumnSort, TableDelegate, TableState};
-use gpui_kit::assets::IconName as AssetIcon;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{h_flex, ActiveTheme as _, Icon, IconName, Sizable as _};
+use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use sqlx::PgPool;
-use tableshift::db::postgres::{
-    apply_changes, estimated_row_count, fetch_rows, foreign_key_links, table_columns, RowEdit, RowInsert,
-    TableChanges,
-};
 use tableshift::db::errors::describe;
-use tableshift::db::{format_count, Filter, RowPage, RowView, SortOrder, TableRef};
+use tableshift::db::postgres::{
+    RowEdit, RowInsert, TableChanges, apply_changes, estimated_row_count, fetch_rows,
+    foreign_key_links, table_columns,
+};
+use tableshift::db::{Filter, RowPage, RowView, SortOrder, TableRef, format_count};
 
 use crate::runtime::db_runtime;
 
@@ -40,6 +40,9 @@ pub struct Reference {
     /// (referenced column, value) for every column of the key.
     pub conditions: Vec<(String, String)>,
 }
+
+/// Column names and rows as text, for exporting.
+pub type RowsSnapshot = (Vec<String>, Vec<Vec<Option<String>>>);
 
 /// Clipboard formats for a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,16 +214,26 @@ impl RowsDelegate {
             .keys()
             .filter(|(row_ix, _)| !self.is_new(*row_ix) && !self.deleted.contains(row_ix))
             .count();
-        let deleted = self.deleted.iter().filter(|row_ix| !self.is_new(**row_ix)).count();
+        let deleted = self
+            .deleted
+            .iter()
+            .filter(|row_ix| !self.is_new(**row_ix))
+            .count();
         let added = self.new_rows_from.map_or(0, |from| {
-            (from..self.rows.len()).filter(|row_ix| !self.deleted.contains(row_ix)).count()
+            (from..self.rows.len())
+                .filter(|row_ix| !self.deleted.contains(row_ix))
+                .count()
         });
         edited + deleted + added
     }
 
     fn snapshot(&self) -> Snapshot {
         let from = self.new_rows_from.unwrap_or(self.rows.len());
-        Snapshot { pending: self.pending.clone(), deleted: self.deleted.clone(), new_rows: self.rows[from..].to_vec() }
+        Snapshot {
+            pending: self.pending.clone(),
+            deleted: self.deleted.clone(),
+            new_rows: self.rows[from..].to_vec(),
+        }
     }
 
     /// Remember `before` as an undo step if the unsaved changes moved away from it.
@@ -284,7 +297,10 @@ impl RowsDelegate {
             .filter(|((row, _), _)| *row != row_ix)
             .map(|((row, col), value)| ((if row > row_ix { row - 1 } else { row }, col), value))
             .collect();
-        if self.new_rows_from.is_some_and(|from| from >= self.rows.len()) {
+        if self
+            .new_rows_from
+            .is_some_and(|from| from >= self.rows.len())
+        {
             self.new_rows_from = None;
         }
     }
@@ -319,7 +335,10 @@ impl RowsDelegate {
         self.new_rows_from.get_or_insert(self.rows.len());
         self.rows.push(vec![None; self.columns.len()]);
         self.record(before);
-        self.set_notice("New row: double-click cells to fill them · empty cells use their DEFAULT", false);
+        self.set_notice(
+            "New row: double-click cells to fill them · empty cells use their DEFAULT",
+            false,
+        );
         cx.notify();
         true
     }
@@ -354,13 +373,19 @@ impl RowsDelegate {
             cx.notify();
             return;
         }
-        let rows: Vec<usize> = rows.iter().copied().filter(|ix| *ix < self.rows.len()).collect();
+        let rows: Vec<usize> = rows
+            .iter()
+            .copied()
+            .filter(|ix| *ix < self.rows.len())
+            .collect();
         if rows.is_empty() {
             return;
         }
         self.active = None;
         let before = self.snapshot();
-        let unmark = rows.iter().all(|ix| self.is_new(*ix) || self.deleted.contains(ix));
+        let unmark = rows
+            .iter()
+            .all(|ix| self.is_new(*ix) || self.deleted.contains(ix));
         let removes_new = rows.iter().any(|ix| self.is_new(*ix));
         // Highest first, so removing a new row does not shift the ones still to visit.
         for &row_ix in rows.iter().rev() {
@@ -394,7 +419,11 @@ impl RowsDelegate {
 
     /// How many rows the ⌘/⇧ selection holds when there are several, else 0.
     pub fn multi_selection_count(&self) -> usize {
-        if self.selection.is_multiple() { self.selection.len() } else { 0 }
+        if self.selection.is_multiple() {
+            self.selection.len()
+        } else {
+            0
+        }
     }
 
     /// A ⌘-click or ⇧-click on a row.
@@ -405,13 +434,18 @@ impl RowsDelegate {
         cx: &mut Context<TableState<Self>>,
     ) {
         // Start from the row picked with a plain click, so ⌘-click adds to it.
-        if self.selection.is_empty() {
-            if let Some(current) = self.highlighted_row {
-                self.selection.click(current, tableshift::row_selection::ClickKind::Plain);
-            }
+        if self.selection.is_empty()
+            && let Some(current) = self.highlighted_row
+        {
+            self.selection
+                .click(current, tableshift::row_selection::ClickKind::Plain);
         }
         self.selection.click(row_ix, kind);
-        self.highlighted_row = if self.selection.contains(row_ix) { Some(row_ix) } else { self.selection.rows().last().copied() };
+        self.highlighted_row = if self.selection.contains(row_ix) {
+            Some(row_ix)
+        } else {
+            self.selection.rows().last().copied()
+        };
         cx.notify();
     }
 
@@ -426,7 +460,8 @@ impl RowsDelegate {
     ) -> Option<usize> {
         if self.selection.is_empty() {
             let start = self.highlighted_row.or(fallback)?;
-            self.selection.click(start, tableshift::row_selection::ClickKind::Plain);
+            self.selection
+                .click(start, tableshift::row_selection::ClickKind::Plain);
         }
         self.selection.extend_by(delta, self.rows.len());
         self.highlighted_row = self.selection.head();
@@ -435,7 +470,7 @@ impl RowsDelegate {
     }
 
     /// The selected rows as shown (pending edits included), when there are several.
-    pub fn selected_snapshot(&self) -> Option<(Vec<String>, Vec<Vec<Option<String>>>)> {
+    pub fn selected_snapshot(&self) -> Option<RowsSnapshot> {
         if !self.selection.is_multiple() {
             return None;
         }
@@ -443,7 +478,11 @@ impl RowsDelegate {
             .selection
             .rows()
             .into_iter()
-            .map(|row_ix| (0..self.columns.len()).filter_map(|col_ix| self.cell_value(row_ix, col_ix)).collect())
+            .map(|row_ix| {
+                (0..self.columns.len())
+                    .filter_map(|col_ix| self.cell_value(row_ix, col_ix))
+                    .collect()
+            })
             .collect();
         Some((self.column_names.clone(), rows))
     }
@@ -454,7 +493,9 @@ impl RowsDelegate {
 
     /// Last save result or edit hint for the footer, and whether it is an error.
     pub fn notice(&self) -> Option<(&str, bool)> {
-        self.notice.as_ref().map(|(text, is_error)| (text.as_str(), *is_error))
+        self.notice
+            .as_ref()
+            .map(|(text, is_error)| (text.as_str(), *is_error))
     }
 
     /// Dismiss the current notice or load error.
@@ -474,7 +515,9 @@ impl RowsDelegate {
     /// Fetches the next page in the background and appends it when it arrives.
     /// The first page also loads the primary key, which decides whether editing is allowed.
     pub fn load_next_page(&mut self, cx: &mut Context<TableState<Self>>) {
-        let Some((pool, table)) = self.source.clone() else { return };
+        let Some((pool, table)) = self.source.clone() else {
+            return;
+        };
         if self.loading || !self.has_more {
             return;
         }
@@ -486,9 +529,17 @@ impl RowsDelegate {
         let generation = self.generation;
         let handle = db_runtime().spawn(async move {
             let mut conn = pool.acquire().await?;
-            let info = if first_page { Some(table_columns(&mut conn, &table).await?) } else { None };
+            let info = if first_page {
+                Some(table_columns(&mut conn, &table).await?)
+            } else {
+                None
+            };
             // Navigation is a convenience: a failure here only hides the arrows.
-            let links = if first_page { foreign_key_links(&mut conn, &table).await.ok() } else { None };
+            let links = if first_page {
+                foreign_key_links(&mut conn, &table).await.ok()
+            } else {
+                None
+            };
             // The whole table's estimate says nothing about a filtered view.
             let estimate = if first_page && view.filters.is_empty() {
                 estimated_row_count(&mut conn, &table).await.ok().flatten()
@@ -527,14 +578,19 @@ impl RowsDelegate {
                                     .iter()
                                     .zip(&link.referenced_columns)
                                     .map(|(local, remote)| {
-                                        let ix = delegate.column_names.iter().position(|n| n == local)?;
+                                        let ix = delegate
+                                            .column_names
+                                            .iter()
+                                            .position(|n| n == local)?;
                                         Some((ix, remote.clone()))
                                     })
                                     .collect();
                                 // Skip keys whose columns are not all in the grid.
                                 let Some(pairs) = pairs else { continue };
                                 for &(col_ix, _) in &pairs {
-                                    delegate.foreign_keys.insert(col_ix, (link.referenced.clone(), pairs.clone()));
+                                    delegate
+                                        .foreign_keys
+                                        .insert(col_ix, (link.referenced.clone(), pairs.clone()));
                                 }
                             }
                         }
@@ -542,12 +598,18 @@ impl RowsDelegate {
                             delegate.column_types = delegate
                                 .column_names
                                 .iter()
-                                .map(|name| info.iter().find(|c| c.name == *name).map(|c| c.data_type.clone()))
+                                .map(|name| {
+                                    info.iter()
+                                        .find(|c| c.name == *name)
+                                        .map(|c| c.data_type.clone())
+                                })
                                 .collect();
                             let key_columns: Vec<usize> = info
                                 .iter()
                                 .filter(|c| c.is_primary_key)
-                                .filter_map(|c| delegate.column_names.iter().position(|n| *n == c.name))
+                                .filter_map(|c| {
+                                    delegate.column_names.iter().position(|n| *n == c.name)
+                                })
                                 .collect();
                             delegate.edit_target = if key_columns.is_empty() {
                                 Err("Read-only: table has no primary key".into())
@@ -579,22 +641,32 @@ impl RowsDelegate {
 
     /// What to read for a full export of a browsed table: pool, table and current view.
     pub fn export_source(&self) -> Option<(PgPool, TableRef, RowView)> {
-        self.source.clone().map(|(pool, table)| (pool, table, self.view.clone()))
+        self.source
+            .clone()
+            .map(|(pool, table)| (pool, table, self.view.clone()))
     }
 
     /// The loaded rows as text, for exporting a fixed result set.
-    pub fn loaded_snapshot(&self) -> (Vec<String>, Vec<Vec<Option<String>>>) {
+    pub fn loaded_snapshot(&self) -> RowsSnapshot {
         let rows = self
             .rows
             .iter()
-            .map(|row| row.iter().map(|v| v.as_ref().map(|v| v.to_string())).collect())
+            .map(|row| {
+                row.iter()
+                    .map(|v| v.as_ref().map(|v| v.to_string()))
+                    .collect()
+            })
             .collect();
         (self.column_names.clone(), rows)
     }
 
     /// The selected rows as text in `format`, one per line (values as shown, pending
     /// edits included). INSERT needs a browsed table; UPDATE also needs its primary key.
-    pub fn copy_highlighted_row(&mut self, format: CopyFormat, cx: &mut Context<TableState<Self>>) -> Option<String> {
+    pub fn copy_highlighted_row(
+        &mut self,
+        format: CopyFormat,
+        cx: &mut Context<TableState<Self>>,
+    ) -> Option<String> {
         let rows = self.selected_rows();
         if rows.is_empty() {
             return None;
@@ -602,24 +674,37 @@ impl RowsDelegate {
         let table = self.source.as_ref().map(|(_, table)| table.clone());
         let mut lines = Vec::new();
         for &row_ix in &rows {
-            let values: Vec<Option<String>> =
-                (0..self.columns.len()).filter_map(|col_ix| self.cell_value(row_ix, col_ix)).collect();
-            let line = match (format, &table) {
-                (CopyFormat::Tsv, _) => Some(tableshift::export::row_to_tsv(&values)),
-                (CopyFormat::Insert, Some(table)) => {
-                    Some(tableshift::export::insert_statement(table, &self.column_names, &values))
-                }
-                (CopyFormat::Update, Some(table)) => self.edit_target.as_ref().ok().and_then(|target| {
-                    tableshift::export::update_statement(table, &self.column_names, &values, &target.key_columns)
-                }),
-                (_, None) => None,
-            };
+            let values: Vec<Option<String>> = (0..self.columns.len())
+                .filter_map(|col_ix| self.cell_value(row_ix, col_ix))
+                .collect();
+            let line =
+                match (format, &table) {
+                    (CopyFormat::Tsv, _) => Some(tableshift::export::row_to_tsv(&values)),
+                    (CopyFormat::Insert, Some(table)) => Some(
+                        tableshift::export::insert_statement(table, &self.column_names, &values),
+                    ),
+                    (CopyFormat::Update, Some(table)) => {
+                        self.edit_target.as_ref().ok().and_then(|target| {
+                            tableshift::export::update_statement(
+                                table,
+                                &self.column_names,
+                                &values,
+                                &target.key_columns,
+                            )
+                        })
+                    }
+                    (_, None) => None,
+                };
             match line {
                 Some(line) => lines.push(line),
                 None => {
                     match &table {
-                        None => self.set_notice("Query results have no table to write SQL for", false),
-                        Some(_) => self.set_notice("UPDATE needs a primary key without NULL values", false),
+                        None => {
+                            self.set_notice("Query results have no table to write SQL for", false)
+                        }
+                        Some(_) => {
+                            self.set_notice("UPDATE needs a primary key without NULL values", false)
+                        }
                     }
                     cx.notify();
                     return None;
@@ -645,10 +730,16 @@ impl RowsDelegate {
     }
 
     /// A plain selection (click or arrow keys): one row, ending any ⌘/⇧ selection.
-    pub fn set_highlighted_row(&mut self, row_ix: Option<usize>, cx: &mut Context<TableState<Self>>) {
+    pub fn set_highlighted_row(
+        &mut self,
+        row_ix: Option<usize>,
+        cx: &mut Context<TableState<Self>>,
+    ) {
         let had_several = self.selection.is_multiple();
         match row_ix {
-            Some(row_ix) => self.selection.click(row_ix, tableshift::row_selection::ClickKind::Plain),
+            Some(row_ix) => self
+                .selection
+                .click(row_ix, tableshift::row_selection::ClickKind::Plain),
             None => self.selection.clear(),
         }
         if self.highlighted_row != row_ix || had_several {
@@ -669,11 +760,19 @@ impl RowsDelegate {
             .iter()
             .map(|(local, remote)| Some((remote.clone(), self.cell_value(row_ix, *local)??)))
             .collect::<Option<Vec<_>>>()?;
-        Some(Reference { table: table.clone(), conditions })
+        Some(Reference {
+            table: table.clone(),
+            conditions,
+        })
     }
 
     /// Ask the tab to open the row that `(row, column)` references.
-    pub fn request_reference(&mut self, row_ix: usize, col_ix: usize, cx: &mut Context<TableState<Self>>) {
+    pub fn request_reference(
+        &mut self,
+        row_ix: usize,
+        col_ix: usize,
+        cx: &mut Context<TableState<Self>>,
+    ) {
         if let Some(reference) = self.reference_at(row_ix, col_ix) {
             self.reference_request = Some(reference);
             cx.notify();
@@ -691,7 +790,10 @@ impl RowsDelegate {
 
     /// Real column at an on-screen position (the table reports on-screen positions).
     fn real_col(&self, display_ix: usize) -> usize {
-        self.visible_cols.get(display_ix).copied().unwrap_or(display_ix)
+        self.visible_cols
+            .get(display_ix)
+            .copied()
+            .unwrap_or(display_ix)
     }
 
     /// Remember widths the user dragged (reported in on-screen order), so a later
@@ -789,7 +891,11 @@ impl RowsDelegate {
     /// Apply filter conditions (none clears them) and reload from the first page.
     /// Re-applying the same conditions reloads too, so a failed load can be retried.
     /// Returns false when refused because of unsaved changes.
-    pub fn set_filters(&mut self, filters: Vec<Filter>, cx: &mut Context<TableState<Self>>) -> bool {
+    pub fn set_filters(
+        &mut self,
+        filters: Vec<Filter>,
+        cx: &mut Context<TableState<Self>>,
+    ) -> bool {
         let mut view = self.view.clone();
         view.filters = filters;
         self.change_view(view, cx)
@@ -802,7 +908,13 @@ impl RowsDelegate {
             return false;
         }
         if self.has_changes() || self.saving {
-            self.set_notice(format!("Save (⌘S) or discard {} unsaved changes first", self.pending_count()), true);
+            self.set_notice(
+                format!(
+                    "Save (⌘S) or discard {} unsaved changes first",
+                    self.pending_count()
+                ),
+                true,
+            );
             cx.notify();
             return false;
         }
@@ -831,11 +943,18 @@ impl RowsDelegate {
             return false;
         }
         let col_ix = self.real_col(col_ix);
-        let Some(name) = self.column_names.get(col_ix).cloned() else { return false };
+        let Some(name) = self.column_names.get(col_ix).cloned() else {
+            return false;
+        };
         if self.source.is_none() {
             return false;
         }
-        let current = self.view.sort.as_ref().filter(|(col, _)| *col == name).map(|(_, order)| *order);
+        let current = self
+            .view
+            .sort
+            .as_ref()
+            .filter(|(col, _)| *col == name)
+            .map(|(_, order)| *order);
         let next = match current {
             None => Some(SortOrder::Descending),
             Some(SortOrder::Descending) => Some(SortOrder::Ascending),
@@ -868,7 +987,12 @@ impl RowsDelegate {
     fn current_value(&self, row_ix: usize, col_ix: usize) -> Option<SharedString> {
         match self.pending.get(&(row_ix, col_ix)) {
             Some(value) => value.clone().map(SharedString::from),
-            None => self.rows.get(row_ix).and_then(|row| row.get(col_ix)).cloned().flatten(),
+            None => self
+                .rows
+                .get(row_ix)
+                .and_then(|row| row.get(col_ix))
+                .cloned()
+                .flatten(),
         }
     }
 
@@ -891,19 +1015,32 @@ impl RowsDelegate {
             return;
         }
         if self.deleted.contains(&row_ix) {
-            self.set_notice("Row is marked for deletion; press Delete Row again to restore it", false);
+            self.set_notice(
+                "Row is marked for deletion; press Delete Row again to restore it",
+                false,
+            );
             cx.notify();
             return;
         }
-        let value = self.current_value(row_ix, col_ix).map(|v| v.to_string()).unwrap_or_default();
+        let value = self
+            .current_value(row_ix, col_ix)
+            .map(|v| v.to_string())
+            .unwrap_or_default();
         let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
         // Enter or leaving the cell keeps the typed value; Escape is handled by the input itself.
         let subscription = cx.subscribe_in(&input, window, |state, _, event, _, cx| match event {
-            InputEvent::PressEnter { .. } | InputEvent::Blur => state.delegate_mut().commit_edit(cx),
+            InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                state.delegate_mut().commit_edit(cx)
+            }
             _ => {}
         });
         input.update(cx, |input, cx| input.focus(window, cx));
-        self.active = Some(ActiveEdit { row_ix, col_ix, input, _subscription: subscription });
+        self.active = Some(ActiveEdit {
+            row_ix,
+            col_ix,
+            input,
+            _subscription: subscription,
+        });
         self.set_notice("Enter to keep · Esc to cancel · ⌘S to save", false);
         cx.notify();
     }
@@ -918,7 +1055,9 @@ impl RowsDelegate {
     }
 
     fn commit_edit(&mut self, cx: &mut Context<TableState<Self>>) {
-        let Some(active) = self.active.take() else { return };
+        let Some(active) = self.active.take() else {
+            return;
+        };
         let typed = active.input.read(cx).value().to_string();
         let cell = (active.row_ix, active.col_ix);
         // A new row's untouched cell left empty keeps its DEFAULT.
@@ -928,7 +1067,11 @@ impl RowsDelegate {
         }
         let was_null = self.current_value(active.row_ix, active.col_ix).is_none();
         // Opening a NULL cell and leaving it empty keeps it NULL rather than turning it into ''.
-        let value = if was_null && typed.is_empty() { None } else { Some(typed) };
+        let value = if was_null && typed.is_empty() {
+            None
+        } else {
+            Some(typed)
+        };
         self.set_pending(active.row_ix, active.col_ix, value);
         cx.notify();
     }
@@ -941,7 +1084,10 @@ impl RowsDelegate {
             let reason = reason.clone();
             self.set_notice(reason, false);
         } else if cell.is_some_and(|(row_ix, _)| self.deleted.contains(&row_ix)) {
-            self.set_notice("Row is marked for deletion; press Delete Row again to restore it", false);
+            self.set_notice(
+                "Row is marked for deletion; press Delete Row again to restore it",
+                false,
+            );
         } else if let Some((row_ix, col_ix)) = cell {
             self.active = None;
             self.set_pending(row_ix, col_ix, None);
@@ -965,7 +1111,12 @@ impl RowsDelegate {
             self.pending.insert((row_ix, col_ix), value);
             return;
         }
-        let original = self.rows.get(row_ix).and_then(|row| row.get(col_ix)).cloned().flatten();
+        let original = self
+            .rows
+            .get(row_ix)
+            .and_then(|row| row.get(col_ix))
+            .cloned()
+            .flatten();
         if original.as_ref().map(|v| v.to_string()) == value {
             self.pending.remove(&(row_ix, col_ix));
         } else {
@@ -990,12 +1141,18 @@ impl RowsDelegate {
     pub fn save(&mut self, cx: &mut Context<TableState<Self>>) {
         // A cell still being typed into counts as an edit.
         self.commit_edit(cx);
-        let (Some((pool, table)), Ok(target)) = (self.source.clone(), &self.edit_target) else { return };
+        let (Some((pool, table)), Ok(target)) = (self.source.clone(), &self.edit_target) else {
+            return;
+        };
         if self.saving || !self.has_changes() {
             return;
         }
         let key_of = |row: &Vec<Option<SharedString>>| -> Option<Vec<String>> {
-            target.key_columns.iter().map(|&ix| row[ix].as_ref().map(|v| v.to_string())).collect()
+            target
+                .key_columns
+                .iter()
+                .map(|&ix| row[ix].as_ref().map(|v| v.to_string()))
+                .collect()
         };
 
         // One UPDATE per kept existing row, so changing several key columns of a row works.
@@ -1014,7 +1171,12 @@ impl RowsDelegate {
             };
             let values = cols
                 .iter()
-                .map(|&col_ix| (self.column_names[col_ix].clone(), self.pending[&(row_ix, col_ix)].clone()))
+                .map(|&col_ix| {
+                    (
+                        self.column_names[col_ix].clone(),
+                        self.pending[&(row_ix, col_ix)].clone(),
+                    )
+                })
                 .collect();
             changes.updates.push(RowEdit { key, values });
         }
@@ -1028,7 +1190,11 @@ impl RowsDelegate {
         }
         let insert_rows: Vec<usize> = self
             .new_rows_from
-            .map(|from| (from..self.rows.len()).filter(|ix| !self.deleted.contains(ix)).collect())
+            .map(|from| {
+                (from..self.rows.len())
+                    .filter(|ix| !self.deleted.contains(ix))
+                    .collect()
+            })
             .unwrap_or_default();
         for &row_ix in &insert_rows {
             let values = (0..self.columns.len())
@@ -1047,7 +1213,9 @@ impl RowsDelegate {
 
         let handle = db_runtime().spawn(async move {
             let mut conn = pool.acquire().await.map_err(|err| err.to_string())?;
-            apply_changes(&mut conn, &table, &changes).await.map_err(|err| err.to_string())
+            apply_changes(&mut conn, &table, &changes)
+                .await
+                .map_err(|err| err.to_string())
         });
 
         cx.spawn(async move |this, cx: &mut AsyncApp| {
@@ -1057,7 +1225,8 @@ impl RowsDelegate {
                 delegate.saving = false;
                 match result {
                     Ok(Ok(stored)) => {
-                        for ((row_ix, cols), values) in update_rows.into_iter().zip(stored.updated) {
+                        for ((row_ix, cols), values) in update_rows.into_iter().zip(stored.updated)
+                        {
                             for (col_ix, value) in cols.into_iter().zip(values) {
                                 delegate.rows[row_ix][col_ix] = value.map(SharedString::from);
                             }
@@ -1065,7 +1234,8 @@ impl RowsDelegate {
                         let column_count = delegate.columns.len();
                         for (row_ix, row) in insert_rows.into_iter().zip(stored.inserted) {
                             if row.len() == column_count {
-                                delegate.rows[row_ix] = row.into_iter().map(|v| v.map(SharedString::from)).collect();
+                                delegate.rows[row_ix] =
+                                    row.into_iter().map(|v| v.map(SharedString::from)).collect();
                             }
                         }
                         // Drop deleted rows (and discarded new ones); indices no longer matter
@@ -1109,7 +1279,9 @@ fn build_columns(names: &[String], sample: &[Vec<Option<String>>]) -> Vec<Column
         .zip(widths)
         .enumerate()
         // Keys must be unique; queries may return duplicate names (e.g. two `id`s).
-        .map(|(ix, (name, width))| Column::new(format!("{ix}:{name}"), name.clone()).width(px(width)))
+        .map(|(ix, (name, width))| {
+            Column::new(format!("{ix}:{name}"), name.clone()).width(px(width))
+        })
         .collect()
 }
 
@@ -1157,7 +1329,12 @@ impl TableDelegate for RowsDelegate {
 
     /// Stripes and the selected row's tint, set here rather than by the table's own
     /// `stripe` option, which would paint over the selection on even rows.
-    fn render_tr(&mut self, row_ix: usize, _: &mut Window, cx: &mut Context<TableState<Self>>) -> Stateful<Div> {
+    fn render_tr(
+        &mut self,
+        row_ix: usize,
+        _: &mut Window,
+        cx: &mut Context<TableState<Self>>,
+    ) -> Stateful<Div> {
         let selected = self.highlighted_row == Some(row_ix) || self.selection.contains(row_ix);
         div()
             .id(("row", row_ix))
@@ -1165,22 +1342,24 @@ impl TableDelegate for RowsDelegate {
             .when(selected, |row| row.bg(cx.theme().primary.opacity(0.18)))
             // ⌘-click and ⇧-click build a selection of several rows; they are taken here,
             // before the cells, so the table does not turn them into a cell selection.
-            .capture_any_mouse_down(cx.listener(move |state, event: &MouseDownEvent, window, cx| {
-                use tableshift::row_selection::ClickKind;
-                if event.button != MouseButton::Left {
-                    return;
-                }
-                let kind = if event.modifiers.shift {
-                    ClickKind::Extend
-                } else if event.modifiers.platform {
-                    ClickKind::Toggle
-                } else {
-                    return;
-                };
-                cx.stop_propagation();
-                window.focus(&state.focus_handle(cx), cx);
-                state.delegate_mut().modified_click(row_ix, kind, cx);
-            }))
+            .capture_any_mouse_down(cx.listener(
+                move |state, event: &MouseDownEvent, window, cx| {
+                    use tableshift::row_selection::ClickKind;
+                    if event.button != MouseButton::Left {
+                        return;
+                    }
+                    let kind = if event.modifiers.shift {
+                        ClickKind::Extend
+                    } else if event.modifiers.platform {
+                        ClickKind::Toggle
+                    } else {
+                        return;
+                    };
+                    cx.stop_propagation();
+                    window.focus(&state.focus_handle(cx), cx);
+                    state.delegate_mut().modified_click(row_ix, kind, cx);
+                },
+            ))
     }
 
     /// Column name plus an arrow showing the active sort direction.
@@ -1218,13 +1397,22 @@ impl TableDelegate for RowsDelegate {
         cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
         let col_ix = self.real_col(col_ix);
-        if let Some(active) = self.active.as_ref().filter(|a| a.row_ix == row_ix && a.col_ix == col_ix) {
-            return div().size_full().child(Input::new(&active.input).small()).into_any_element();
+        if let Some(active) = self
+            .active
+            .as_ref()
+            .filter(|a| a.row_ix == row_ix && a.col_ix == col_ix)
+        {
+            return div()
+                .size_full()
+                .child(Input::new(&active.input).small())
+                .into_any_element();
         }
         let is_new = self.is_new(row_ix);
         let edited = self.pending.contains_key(&(row_ix, col_ix));
         let cell = match self.current_value(row_ix, col_ix) {
-            _ if is_new && !edited => div().text_color(cx.theme().muted_foreground).child("DEFAULT"),
+            _ if is_new && !edited => div()
+                .text_color(cx.theme().muted_foreground)
+                .child("DEFAULT"),
             Some(value) => match self.reference_at(row_ix, col_ix).filter(|_| !is_new) {
                 // A foreign key gets an arrow that opens the referenced row.
                 Some(reference) => {
@@ -1234,7 +1422,8 @@ impl TableDelegate for RowsDelegate {
                         .map(|(column, value)| format!("{column} = {value}"))
                         .collect::<Vec<_>>()
                         .join(" and ");
-                    let tooltip: SharedString = format!("Open {} where {conditions}", reference.table.name).into();
+                    let tooltip: SharedString =
+                        format!("Open {} where {conditions}", reference.table.name).into();
                     let muted = cx.theme().muted_foreground;
                     let hover = cx.theme().primary;
                     h_flex()
@@ -1249,7 +1438,9 @@ impl TableDelegate for RowsDelegate {
                                 .cursor_pointer()
                                 .text_color(muted)
                                 .hover(move |el| el.text_color(hover))
-                                .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+                                .tooltip(move |window, cx| {
+                                    Tooltip::new(tooltip.clone()).build(window, cx)
+                                })
                                 .on_click(cx.listener(move |state, _, _, cx| {
                                     cx.stop_propagation();
                                     state.delegate_mut().request_reference(row_ix, col_ix, cx);
@@ -1265,9 +1456,16 @@ impl TableDelegate for RowsDelegate {
         // Besides color: deleted text is struck through, edited cells are underlined,
         // and the first column carries a row marker (D, +, •) with a bar on its left edge.
         let cell = if deleted {
-            cell.size_full().px_1().line_through().bg(cx.theme().danger.opacity(0.25))
+            cell.size_full()
+                .px_1()
+                .line_through()
+                .bg(cx.theme().danger.opacity(0.25))
         } else if edited {
-            cell.size_full().px_1().border_b_2().border_color(cx.theme().warning).bg(cx.theme().warning.opacity(0.25))
+            cell.size_full()
+                .px_1()
+                .border_b_2()
+                .border_color(cx.theme().warning)
+                .bg(cx.theme().warning.opacity(0.25))
         } else if is_new {
             cell.size_full().px_1().bg(cx.theme().success.opacity(0.15))
         } else {
@@ -1286,7 +1484,14 @@ impl TableDelegate for RowsDelegate {
                 .size_full()
                 .border_l_2()
                 .border_color(color)
-                .child(div().w(px(14.)).flex_none().text_xs().text_color(color).child(symbol))
+                .child(
+                    div()
+                        .w(px(14.))
+                        .flex_none()
+                        .text_xs()
+                        .text_color(color)
+                        .child(symbol),
+                )
                 .child(cell.flex_1().min_w_0())
                 .into_any_element(),
             None => cell.into_any_element(),
@@ -1311,7 +1516,9 @@ impl TableDelegate for RowsDelegate {
     ) {
         self.sort_icon_clicked = true;
         let col_ix = self.real_col(col_ix);
-        let Some(name) = self.column_names.get(col_ix).cloned() else { return };
+        let Some(name) = self.column_names.get(col_ix).cloned() else {
+            return;
+        };
         let mut view = self.view.clone();
         view.sort = match sort {
             ColumnSort::Ascending => Some((name, SortOrder::Ascending)),

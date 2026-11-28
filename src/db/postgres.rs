@@ -47,7 +47,10 @@ pub async fn fetch_rows(
         .await?;
 
     if columns.is_empty() {
-        return Ok(RowPage { columns, rows: Vec::new() });
+        return Ok(RowPage {
+            columns,
+            rows: Vec::new(),
+        });
     }
 
     let select_list = columns
@@ -57,7 +60,9 @@ pub async fn fetch_rows(
         .join(", ");
     let info = table_columns(&mut *conn, table).await?;
     let find = |name: &str| {
-        info.iter().find(|c| c.name == name).ok_or_else(|| sqlx::Error::ColumnNotFound(name.to_string()))
+        info.iter()
+            .find(|c| c.name == name)
+            .ok_or_else(|| sqlx::Error::ColumnNotFound(name.to_string()))
     };
     // Every column reference is qualified with the table alias: a bare name would bind
     // to the `::text` output column of the same name, comparing and sorting as text.
@@ -87,8 +92,11 @@ pub async fn fetch_rows(
             });
         }
     }
-    let where_clause =
-        if conditions.is_empty() { String::new() } else { format!(" WHERE {}", conditions.join(" AND ")) };
+    let where_clause = if conditions.is_empty() {
+        String::new()
+    } else {
+        format!(" WHERE {}", conditions.join(" AND "))
+    };
 
     let mut order = Vec::new();
     if let Some((name, direction)) = &view.sort {
@@ -99,8 +107,16 @@ pub async fn fetch_rows(
         };
         order.push(format!("{} {direction}", qualified(&column.name)));
     }
-    order.extend(info.iter().filter(|c| c.is_primary_key).map(|c| qualified(&c.name)));
-    let order_by = if order.is_empty() { String::new() } else { format!(" ORDER BY {}", order.join(", ")) };
+    order.extend(
+        info.iter()
+            .filter(|c| c.is_primary_key)
+            .map(|c| qualified(&c.name)),
+    );
+    let order_by = if order.is_empty() {
+        String::new()
+    } else {
+        format!(" ORDER BY {}", order.join(", "))
+    };
     let sql = format!(
         "SELECT {select_list} FROM {} AS t{where_clause}{order_by} LIMIT $1 OFFSET $2",
         quoted_table(table)
@@ -129,7 +145,10 @@ pub async fn fetch_rows(
 /// Escapes `\`, `%` and `_` so a LIKE pattern matches the text literally. The query uses
 /// `ESCAPE E'\\'`, which means one backslash whatever `standard_conforming_strings` is.
 fn escape_like(value: &str) -> String {
-    value.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+    value
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
 }
 
 /// Quotes a SQL identifier so names with spaces, capitals or quotes are safe.
@@ -178,7 +197,8 @@ pub async fn run_query(
                     statement_done = false;
                 }
                 if outcome.page.columns.is_empty() {
-                    outcome.page.columns = row.columns().iter().map(|c| c.name().to_string()).collect();
+                    outcome.page.columns =
+                        row.columns().iter().map(|c| c.name().to_string()).collect();
                 }
                 if outcome.page.rows.len() < max_rows {
                     outcome.page.rows.push(row_as_text(&row)?);
@@ -198,7 +218,10 @@ fn row_as_text(row: &PgRow) -> Result<Vec<Option<String>>, sqlx::Error> {
             if value.is_null() {
                 Ok(None)
             } else {
-                value.as_str().map(|v| Some(v.to_string())).map_err(sqlx::Error::Decode)
+                value
+                    .as_str()
+                    .map(|v| Some(v.to_string()))
+                    .map_err(sqlx::Error::Decode)
             }
         })
         .collect()
@@ -242,7 +265,10 @@ impl std::fmt::Display for EditError {
                 f,
                 "Row key has {given} values but the primary key has {expected} columns"
             ),
-            Self::RowNotFound => write!(f, "Row no longer exists or its key changed; no changes were saved"),
+            Self::RowNotFound => write!(
+                f,
+                "Row no longer exists or its key changed; no changes were saved"
+            ),
             Self::Database(err) => write!(f, "{}", super::errors::describe(err)),
         }
     }
@@ -257,7 +283,11 @@ impl From<sqlx::Error> for EditError {
 }
 
 fn quoted_table(table: &TableRef) -> String {
-    format!("{}.{}", quote_ident(&table.schema), quote_ident(&table.name))
+    format!(
+        "{}.{}",
+        quote_ident(&table.schema),
+        quote_ident(&table.name)
+    )
 }
 
 /// Columns of `table` in table order, with their SQL types (as `format_type` prints them)
@@ -299,7 +329,10 @@ pub async fn apply_edits(
     table: &TableRef,
     edits: &[RowEdit],
 ) -> Result<Vec<Vec<Option<String>>>, EditError> {
-    let changes = TableChanges { updates: edits.to_vec(), ..Default::default() };
+    let changes = TableChanges {
+        updates: edits.to_vec(),
+        ..Default::default()
+    };
     Ok(apply_changes(conn, table, &changes).await?.updated)
 }
 
@@ -385,13 +418,26 @@ fn referential_action(code: &str) -> Option<String> {
 }
 
 /// Columns, indexes, foreign keys and incoming references of `table`, read from the catalog.
+// The row tuples mirror each SELECT column by column; aliases would only hide that.
+#[allow(clippy::type_complexity)]
 pub async fn table_structure(
     conn: &mut PgConnection,
     table: &TableRef,
 ) -> Result<TableStructure, sqlx::Error> {
     let relation = quoted_table(table);
 
-    type ColumnRow = (String, String, bool, Option<String>, bool, Option<String>, Option<String>, Option<String>, Option<String>, bool);
+    type ColumnRow = (
+        String,
+        String,
+        bool,
+        Option<String>,
+        bool,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        bool,
+    );
     let columns: Vec<ColumnRow> = sqlx::query_as(
         "SELECT a.attname::text, format_type(a.atttypid, a.atttypmod), NOT a.attnotnull, \
                 pg_get_expr(d.adbin, d.adrelid), \
@@ -446,8 +492,8 @@ pub async fn table_structure(
     .fetch_all(&mut *conn)
     .await?;
 
-    let referenced_by: Vec<(String, String, String, Vec<String>, Vec<String>)> = sqlx::query_as(
-        AssertSqlSafe(format!(
+    let referenced_by: Vec<(String, String, String, Vec<String>, Vec<String>)> =
+        sqlx::query_as(AssertSqlSafe(format!(
             "SELECT c.conname::text, sn.nspname::text, sc.relname::text, {}, {} \
              FROM pg_constraint c \
              JOIN pg_class sc ON sc.oid = c.conrelid \
@@ -456,55 +502,99 @@ pub async fn table_structure(
              ORDER BY sn.nspname, sc.relname, c.conname",
             key_names("conkey", "conrelid"),
             key_names("confkey", "confrelid"),
-        )),
-    )
-    .bind(&relation)
-    .fetch_all(&mut *conn)
-    .await?;
+        )))
+        .bind(&relation)
+        .fetch_all(&mut *conn)
+        .await?;
 
     Ok(TableStructure {
         columns: columns
             .into_iter()
-            .map(|(name, data_type, nullable, default, is_primary_key, comment, fk_schema, fk_table, fk_column, indexed)| {
-                let references = match (fk_schema, fk_table, fk_column) {
-                    (Some(schema), Some(name), Some(column)) => Some((TableRef { schema, name }, column)),
-                    _ => None,
-                };
-                ColumnDetail { name, data_type, nullable, default, is_primary_key, comment, references, indexed }
-            })
+            .map(
+                |(
+                    name,
+                    data_type,
+                    nullable,
+                    default,
+                    is_primary_key,
+                    comment,
+                    fk_schema,
+                    fk_table,
+                    fk_column,
+                    indexed,
+                )| {
+                    let references = match (fk_schema, fk_table, fk_column) {
+                        (Some(schema), Some(name), Some(column)) => {
+                            Some((TableRef { schema, name }, column))
+                        }
+                        _ => None,
+                    };
+                    ColumnDetail {
+                        name,
+                        data_type,
+                        nullable,
+                        default,
+                        is_primary_key,
+                        comment,
+                        references,
+                        indexed,
+                    }
+                },
+            )
             .collect(),
         indexes: indexes
             .into_iter()
-            .map(|(name, definition, is_unique, is_primary, columns, method, predicate)| IndexInfo {
-                name,
-                definition,
-                is_unique,
-                is_primary,
-                columns,
-                method,
-                predicate,
-            })
+            .map(
+                |(name, definition, is_unique, is_primary, columns, method, predicate)| IndexInfo {
+                    name,
+                    definition,
+                    is_unique,
+                    is_primary,
+                    columns,
+                    method,
+                    predicate,
+                },
+            )
             .collect(),
         foreign_keys: foreign_keys
             .into_iter()
-            .map(|(name, definition, columns, schema, table, target_columns, on_delete, on_update)| ForeignKeyInfo {
-                name,
-                definition,
-                columns,
-                target: TableRef { schema, name: table },
-                target_columns,
-                on_delete: referential_action(&on_delete),
-                on_update: referential_action(&on_update),
-            })
+            .map(
+                |(
+                    name,
+                    definition,
+                    columns,
+                    schema,
+                    table,
+                    target_columns,
+                    on_delete,
+                    on_update,
+                )| ForeignKeyInfo {
+                    name,
+                    definition,
+                    columns,
+                    target: TableRef {
+                        schema,
+                        name: table,
+                    },
+                    target_columns,
+                    on_delete: referential_action(&on_delete),
+                    on_update: referential_action(&on_update),
+                },
+            )
             .collect(),
         referenced_by: referenced_by
             .into_iter()
-            .map(|(name, schema, table, columns, target_columns)| IncomingKey {
-                name,
-                table: TableRef { schema, name: table },
-                columns,
-                target_columns,
-            })
+            .map(
+                |(name, schema, table, columns, target_columns)| IncomingKey {
+                    name,
+                    table: TableRef {
+                        schema,
+                        name: table,
+                    },
+                    columns,
+                    target_columns,
+                },
+            )
             .collect(),
     })
 }
@@ -552,20 +642,33 @@ pub async fn apply_changes(
         return Err(EditError::NoPrimaryKey);
     }
     let find = |name: &str| {
-        columns.iter().find(|c| c.name == name).ok_or_else(|| EditError::UnknownColumn(name.to_string()))
+        columns
+            .iter()
+            .find(|c| c.name == name)
+            .ok_or_else(|| EditError::UnknownColumn(name.to_string()))
     };
     let check_key = |key: &[String]| {
         if key.len() == keys.len() {
             Ok(())
         } else {
-            Err(EditError::KeyLength { given: key.len(), expected: keys.len() })
+            Err(EditError::KeyLength {
+                given: key.len(),
+                expected: keys.len(),
+            })
         }
     };
     // `WHERE` matching the primary key, with parameters starting after `offset`.
     let key_condition = |offset: usize| {
         keys.iter()
             .enumerate()
-            .map(|(ix, key)| format!("{} = CAST(${} AS {})", quote_ident(&key.name), offset + ix + 1, key.data_type))
+            .map(|(ix, key)| {
+                format!(
+                    "{} = CAST(${} AS {})",
+                    quote_ident(&key.name),
+                    offset + ix + 1,
+                    key.data_type
+                )
+            })
             .collect::<Vec<_>>()
             .join(" AND ")
     };
@@ -585,7 +688,11 @@ pub async fn apply_changes(
         for (ix, (name, _)) in edit.values.iter().enumerate() {
             let column = find(name)?;
             let ident = quote_ident(&column.name);
-            sets.push(format!("{ident} = CAST(${} AS {})", ix + 1, column.base_type));
+            sets.push(format!(
+                "{ident} = CAST(${} AS {})",
+                ix + 1,
+                column.base_type
+            ));
             returning.push(format!("{ident}::text"));
         }
         let sql = format!(
@@ -603,7 +710,9 @@ pub async fn apply_changes(
         }
         // Dropping `tx` on an early return rolls every change back.
         let rows = query.fetch_all(&mut *tx).await?;
-        let [row] = rows.as_slice() else { return Err(EditError::RowNotFound) };
+        let [row] = rows.as_slice() else {
+            return Err(EditError::RowNotFound);
+        };
         let values = (0..edit.values.len())
             .map(|ix| row.try_get::<Option<String>, _>(ix))
             .collect::<Result<_, _>>()?;
@@ -623,8 +732,11 @@ pub async fn apply_changes(
         }
     }
 
-    let returning_all =
-        columns.iter().map(|c| format!("{}::text", quote_ident(&c.name))).collect::<Vec<_>>().join(", ");
+    let returning_all = columns
+        .iter()
+        .map(|c| format!("{}::text", quote_ident(&c.name)))
+        .collect::<Vec<_>>()
+        .join(", ");
     for insert in &changes.inserts {
         let sql = if insert.values.is_empty() {
             format!("INSERT INTO {target} DEFAULT VALUES RETURNING {returning_all}")
@@ -696,7 +808,9 @@ pub async fn export_table_json<W: std::io::Write>(
     out: &mut W,
 ) -> Result<u64, String> {
     let io_error = |err: std::io::Error| format!("cannot write the file: {err}");
-    let info = table_columns(conn, table).await.map_err(|err| super::errors::describe(&err))?;
+    let info = table_columns(conn, table)
+        .await
+        .map_err(|err| super::errors::describe(&err))?;
     let mut json = crate::export::JsonRows::begin(out).map_err(io_error)?;
     let mut offset = 0;
     loop {
@@ -706,9 +820,14 @@ pub async fn export_table_json<W: std::io::Write>(
         let types: Vec<Option<String>> = page
             .columns
             .iter()
-            .map(|name| info.iter().find(|c| c.name == *name).map(|c| c.data_type.clone()))
+            .map(|name| {
+                info.iter()
+                    .find(|c| c.name == *name)
+                    .map(|c| c.data_type.clone())
+            })
             .collect();
-        json.rows(out, &page.columns, &types, &page.rows).map_err(io_error)?;
+        json.rows(out, &page.columns, &types, &page.rows)
+            .map_err(io_error)?;
         offset += page.rows.len() as i64;
         if (page.rows.len() as i64) < page_size {
             break;
@@ -721,7 +840,9 @@ pub async fn export_table_json<W: std::io::Write>(
 
 /// Every (schema, table, column) of user tables and views, for autocompletion.
 /// Same schemas as `list_tables`; columns in table order.
-pub async fn schema_columns(conn: &mut PgConnection) -> Result<Vec<(String, String, String)>, sqlx::Error> {
+pub async fn schema_columns(
+    conn: &mut PgConnection,
+) -> Result<Vec<(String, String, String)>, sqlx::Error> {
     sqlx::query_as(
         "SELECT table_schema::text, table_name::text, column_name::text \
          FROM information_schema.columns \
@@ -747,7 +868,9 @@ pub async fn run_query_cancellable(
     cancel: tokio::sync::oneshot::Receiver<()>,
 ) -> Result<QueryOutcome, sqlx::Error> {
     let mut conn = pool.acquire().await?;
-    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *conn).await?;
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *conn)
+        .await?;
 
     let query = run_query(&mut conn, sql, max_rows);
     tokio::pin!(query);
@@ -767,11 +890,15 @@ pub async fn run_query_cancellable(
 
 /// The planner's row estimate for `table` (`pg_class.reltuples`): instant on any size,
 /// refreshed by ANALYZE and autovacuum. `None` when the table has never been analyzed.
-pub async fn estimated_row_count(conn: &mut PgConnection, table: &TableRef) -> Result<Option<i64>, sqlx::Error> {
-    let estimate: f32 = sqlx::query_scalar("SELECT reltuples FROM pg_class WHERE oid = $1::regclass")
-        .bind(quoted_table(table))
-        .fetch_one(conn)
-        .await?;
+pub async fn estimated_row_count(
+    conn: &mut PgConnection,
+    table: &TableRef,
+) -> Result<Option<i64>, sqlx::Error> {
+    let estimate: f32 =
+        sqlx::query_scalar("SELECT reltuples FROM pg_class WHERE oid = $1::regclass")
+            .bind(quoted_table(table))
+            .fetch_one(conn)
+            .await?;
     Ok((estimate >= 0.0).then_some(estimate.round() as i64))
 }
 
@@ -785,7 +912,10 @@ pub struct TableDetails {
 
 /// Sizes (as `pg_size_pretty` prints them) and the table comment, for the details panel
 /// when no row is selected. `data_size` is the table itself; `index_size` all its indexes.
-pub async fn table_details(conn: &mut PgConnection, table: &TableRef) -> Result<TableDetails, sqlx::Error> {
+pub async fn table_details(
+    conn: &mut PgConnection,
+    table: &TableRef,
+) -> Result<TableDetails, sqlx::Error> {
     let (total_size, data_size, index_size, comment): (String, String, String, Option<String>) = sqlx::query_as(
         "SELECT pg_size_pretty(pg_total_relation_size(c.oid)), pg_size_pretty(pg_relation_size(c.oid)), \
                 pg_size_pretty(pg_indexes_size(c.oid)), obj_description(c.oid, 'pg_class') \
@@ -794,7 +924,12 @@ pub async fn table_details(conn: &mut PgConnection, table: &TableRef) -> Result<
     .bind(quoted_table(table))
     .fetch_one(conn)
     .await?;
-    Ok(TableDetails { total_size, data_size, index_size, comment })
+    Ok(TableDetails {
+        total_size,
+        data_size,
+        index_size,
+        comment,
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -805,7 +940,10 @@ pub struct ForeignKeyLink {
 }
 
 /// Foreign keys of `table` with their column pairs in key order, sorted by constraint name.
-pub async fn foreign_key_links(conn: &mut PgConnection, table: &TableRef) -> Result<Vec<ForeignKeyLink>, sqlx::Error> {
+pub async fn foreign_key_links(
+    conn: &mut PgConnection,
+    table: &TableRef,
+) -> Result<Vec<ForeignKeyLink>, sqlx::Error> {
     let rows: Vec<(Vec<String>, String, String, Vec<String>)> = sqlx::query_as(
         "SELECT \
             ARRAY(SELECT a.attname::text FROM unnest(c.conkey) WITH ORDINALITY k(attnum, ord) \
@@ -824,32 +962,48 @@ pub async fn foreign_key_links(conn: &mut PgConnection, table: &TableRef) -> Res
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(columns, schema, name, referenced_columns)| ForeignKeyLink {
-            columns,
-            referenced: TableRef { schema, name },
-            referenced_columns,
-        })
+        .map(
+            |(columns, schema, name, referenced_columns)| ForeignKeyLink {
+                columns,
+                referenced: TableRef { schema, name },
+                referenced_columns,
+            },
+        )
         .collect())
 }
 
 /// Run `EXPLAIN (ANALYZE, FORMAT JSON)` for one statement inside a transaction that is
 /// always rolled back: ANALYZE executes the statement, and an INSERT, UPDATE or DELETE
 /// must not keep its changes.
-pub async fn explain_query(conn: &mut PgConnection, sql: &str) -> Result<crate::explain::Explain, String> {
+pub async fn explain_query(
+    conn: &mut PgConnection,
+    sql: &str,
+) -> Result<crate::explain::Explain, String> {
     use sqlx::Connection as _;
     let statement = sql.trim().trim_end_matches(';').trim_end();
-    let mut tx = conn.begin().await.map_err(|err| super::errors::describe(&err))?;
-    // Audited: the user's own statement, run on their behalf, as for the SQL editor.
-    let rows = sqlx::raw_sql(AssertSqlSafe(format!("EXPLAIN (ANALYZE, FORMAT JSON) {statement}")))
-        .fetch_all(&mut *tx)
+    let mut tx = conn
+        .begin()
         .await
-        .map_err(|err| super::errors::describe(&err));
+        .map_err(|err| super::errors::describe(&err))?;
+    // Audited: the user's own statement, run on their behalf, as for the SQL editor.
+    let rows = sqlx::raw_sql(AssertSqlSafe(format!(
+        "EXPLAIN (ANALYZE, FORMAT JSON) {statement}"
+    )))
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(|err| super::errors::describe(&err));
     // Roll back explicitly before reporting anything.
-    tx.rollback().await.map_err(|err| super::errors::describe(&err))?;
+    tx.rollback()
+        .await
+        .map_err(|err| super::errors::describe(&err))?;
     let rows = rows?;
     let json = rows
         .first()
-        .and_then(|row| row.try_get_raw(0).ok().and_then(|raw| raw.as_str().ok().map(str::to_string)))
+        .and_then(|row| {
+            row.try_get_raw(0)
+                .ok()
+                .and_then(|raw| raw.as_str().ok().map(str::to_string))
+        })
         .ok_or("EXPLAIN returned no plan")?;
     crate::explain::parse_plan(&json)
 }
@@ -857,7 +1011,12 @@ pub async fn explain_query(conn: &mut PgConnection, sql: &str) -> Result<crate::
 /// Load CSV rows (without the header) into `columns` of `table` with COPY, in one
 /// transaction: a bad row imports nothing. Unquoted empty fields are NULL and `""` is
 /// empty text, matching the exporter. Returns the number of rows.
-pub async fn import_csv(conn: &mut PgConnection, table: &TableRef, columns: &[String], data: &[u8]) -> Result<u64, String> {
+pub async fn import_csv(
+    conn: &mut PgConnection,
+    table: &TableRef,
+    columns: &[String],
+    data: &[u8],
+) -> Result<u64, String> {
     use sqlx::Connection as _;
     // COPY errors carry the failing line in their context ("COPY people, line 2, …").
     let describe = |err: sqlx::Error| {
@@ -872,7 +1031,11 @@ pub async fn import_csv(conn: &mut PgConnection, table: &TableRef, columns: &[St
         }
     };
     let names: Vec<String> = columns.iter().map(|c| quote_ident(c)).collect();
-    let statement = format!("COPY {} ({}) FROM STDIN WITH (FORMAT csv)", quoted_table(table), names.join(", "));
+    let statement = format!(
+        "COPY {} ({}) FROM STDIN WITH (FORMAT csv)",
+        quoted_table(table),
+        names.join(", ")
+    );
 
     let mut tx = conn.begin().await.map_err(describe)?;
     let count = {

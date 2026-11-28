@@ -3,7 +3,10 @@ use sqlx::postgres::PgDatabaseError;
 /// A readable message for a database error: a plain one-line summary, then (for the
 /// common constraint and value errors) PostgreSQL's own wording on the following line.
 pub fn describe(err: &sqlx::Error) -> String {
-    let Some(pg) = err.as_database_error().and_then(|db| db.try_downcast_ref::<PgDatabaseError>()) else {
+    let Some(pg) = err
+        .as_database_error()
+        .and_then(|db| db.try_downcast_ref::<PgDatabaseError>())
+    else {
         return err.to_string();
     };
     let message = pg.message();
@@ -18,7 +21,10 @@ pub fn describe(err: &sqlx::Error) -> String {
         "23503" => match pg.detail() {
             Some(detail) if detail.contains("is still referenced") => {
                 let table = referencing_table(detail).unwrap_or("another table");
-                let constraint = pg.constraint().map(|c| format!(" (constraint {c})")).unwrap_or_default();
+                let constraint = pg
+                    .constraint()
+                    .map(|c| format!(" (constraint {c})"))
+                    .unwrap_or_default();
                 return format!(
                     "Can't delete or change this row: rows in \"{table}\" still reference it.\n{detail}{constraint}"
                 );

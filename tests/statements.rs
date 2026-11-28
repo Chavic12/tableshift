@@ -16,7 +16,10 @@ fn at(sql_with_cursor: &str) -> Option<(usize, String)> {
 
 #[test]
 fn splits_on_semicolons_and_trims() {
-    assert_eq!(texts("select 1;\n  select 2 ;\nselect 3"), ["select 1;", "select 2 ;", "select 3"]);
+    assert_eq!(
+        texts("select 1;\n  select 2 ;\nselect 3"),
+        ["select 1;", "select 2 ;", "select 3"]
+    );
 }
 
 #[test]
@@ -43,7 +46,10 @@ fn chunks_with_only_comments_or_whitespace_are_not_statements() {
 
 #[test]
 fn the_cursor_picks_the_statement_it_is_in() {
-    assert_eq!(at("select 1;\nselect |2;\nselect 3;"), Some((1, "select 2;".into())));
+    assert_eq!(
+        at("select 1;\nselect |2;\nselect 3;"),
+        Some((1, "select 2;".into()))
+    );
     assert_eq!(at("|select 1;\nselect 2;"), Some((0, "select 1;".into())));
 }
 
@@ -55,7 +61,10 @@ fn right_after_a_semicolon_or_on_the_blank_line_below_picks_the_previous_stateme
 
 #[test]
 fn a_single_statement_without_semicolon_is_used_whole() {
-    assert_eq!(at("select *\nfrom t|"), Some((0, "select *\nfrom t".into())));
+    assert_eq!(
+        at("select *\nfrom t|"),
+        Some((0, "select *\nfrom t".into()))
+    );
 }
 
 #[test]
@@ -65,5 +74,8 @@ fn empty_editor_has_no_statement() {
 
 #[test]
 fn unicode_text_keeps_byte_ranges_valid() {
-    assert_eq!(at("select 'ñandú';\nselect 'é|';"), Some((1, "select 'é';".into())));
+    assert_eq!(
+        at("select 'ñandú';\nselect 'é|';"),
+        Some((1, "select 'é';".into()))
+    );
 }
