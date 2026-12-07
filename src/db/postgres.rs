@@ -623,7 +623,8 @@ pub struct ChangesResult {
     pub inserted: Vec<Vec<Option<String>>>,
 }
 
-/// Apply updates, then deletes, then inserts in one transaction. Rows are located by
+/// Apply deletes, then updates, then inserts in one transaction, so an update may take
+/// the key of a row deleted in the same save. Rows are located by
 /// primary key and every update or delete must hit exactly one row; any failure rolls
 /// everything back. Values are cast to the column type without its modifier, so the
 /// column assignment enforces length and precision limits instead of truncating.
@@ -677,6 +678,19 @@ pub async fn apply_changes(
 
     // Audited for every statement below: identifiers go through `quote_ident`, type
     // names come from the server's own `format_type`, and every value is bound.
+    for key in &changes.deletes {
+        check_key(key)?;
+        let sql = format!("DELETE FROM {target} WHERE {}", key_condition(0));
+        let mut query = sqlx::query(AssertSqlSafe(sql));
+        for value in key {
+            query = query.bind(value.as_str());
+        }
+        match query.execute(&mut *tx).await?.rows_affected() {
+            1 => result.deleted += 1,
+            _ => return Err(EditError::RowNotFound),
+        }
+    }
+
     for edit in &changes.updates {
         check_key(&edit.key)?;
         if edit.values.is_empty() {
@@ -717,19 +731,6 @@ pub async fn apply_changes(
             .map(|ix| row.try_get::<Option<String>, _>(ix))
             .collect::<Result<_, _>>()?;
         result.updated.push(values);
-    }
-
-    for key in &changes.deletes {
-        check_key(key)?;
-        let sql = format!("DELETE FROM {target} WHERE {}", key_condition(0));
-        let mut query = sqlx::query(AssertSqlSafe(sql));
-        for value in key {
-            query = query.bind(value.as_str());
-        }
-        match query.execute(&mut *tx).await?.rows_affected() {
-            1 => result.deleted += 1,
-            _ => return Err(EditError::RowNotFound),
-        }
     }
 
     let returning_all = columns

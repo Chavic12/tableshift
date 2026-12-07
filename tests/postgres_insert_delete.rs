@@ -292,3 +292,32 @@ async fn domain_length_limits_are_errors_not_truncation() {
         .unwrap();
     assert_eq!(code, "abc");
 }
+
+#[tokio::test]
+async fn an_update_can_take_the_key_of_a_row_deleted_in_the_same_save() {
+    let mut conn = PgConnection::connect(&database_url()).await.unwrap();
+    let mut tx = conn.begin().await.unwrap();
+    setup(&mut tx).await;
+
+    let changes = TableChanges {
+        updates: vec![RowEdit {
+            key: key("2"),
+            values: values(&[("id", Some("1"))]),
+        }],
+        deletes: vec![key("1")],
+        ..Default::default()
+    };
+    let result = apply_changes(&mut tx, &table("tasks"), &changes)
+        .await
+        .unwrap();
+
+    assert_eq!(result.updated, vec![vec![Some("1".into())]]);
+    assert_eq!(result.deleted, 1);
+    assert_eq!(
+        rows(&mut tx).await,
+        vec![
+            (1, "b".into(), Some("B".into())),
+            (3, "c".into(), Some("C".into()))
+        ]
+    );
+}
