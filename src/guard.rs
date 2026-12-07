@@ -10,9 +10,11 @@ use crate::statements::{skip_special, statement_ranges};
 const MAX_SHOWN: usize = 200;
 
 /// Words that start a statement that only reads (or only changes the session).
+/// A PREPARE or DECLARE of a write is still caught by the `WRITES` scan.
 const READ_FIRST: &[&str] = &[
     "select", "with", "show", "table", "values", "explain", "set", "reset", "begin", "start",
-    "commit", "rollback", "end",
+    "commit", "rollback", "end", "listen", "unlisten", "declare", "fetch", "move", "close",
+    "prepare",
 ];
 
 /// Words that write wherever they appear: in a CTE, after EXPLAIN ANALYZE, …
@@ -44,7 +46,13 @@ fn modifies(statement: &str) -> bool {
     let Some(first) = words.first() else {
         return false;
     };
-    if !READ_FIRST.contains(&first.as_str()) {
+    // COPY … TO STDOUT only reads; COPY FROM writes a table and COPY TO a file or
+    // PROGRAM writes on the server.
+    if first == "copy" {
+        if !words.windows(2).any(|pair| pair == ["to", "stdout"]) {
+            return true;
+        }
+    } else if !READ_FIRST.contains(&first.as_str()) {
         return true;
     }
     // SELECT … INTO new_table creates a table (also after a CTE).

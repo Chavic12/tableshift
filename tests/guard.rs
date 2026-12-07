@@ -107,3 +107,41 @@ fn later_writes_are_counted_in_the_dialog() {
         Some("UPDATE a SET x = 1\n(and 1 more statement that changes data or schema)")
     );
 }
+
+#[test]
+fn cursors_notifications_prepared_reads_and_copy_to_stdout_do_not_ask() {
+    for sql in [
+        "COPY orders TO STDOUT",
+        "COPY (SELECT id FROM orders) TO STDOUT WITH (FORMAT csv)",
+        "LISTEN orders_changed",
+        "UNLISTEN *",
+        "DECLARE c CURSOR FOR SELECT * FROM orders",
+        "FETCH 10 FROM c",
+        "MOVE NEXT IN c",
+        "CLOSE c",
+        "PREPARE p AS SELECT * FROM orders WHERE id = $1",
+    ] {
+        assert_eq!(modifying_statement(sql), None, "{sql}");
+    }
+}
+
+#[test]
+fn copy_into_tables_files_or_programs_and_prepared_writes_still_ask() {
+    for sql in [
+        "COPY orders FROM STDIN",
+        "COPY orders TO '/tmp/orders.csv'",
+        "COPY orders TO PROGRAM 'gzip > /tmp/o.gz'",
+        "COPY (DELETE FROM orders RETURNING *) TO STDOUT",
+        "PREPARE p AS DELETE FROM orders WHERE id = $1",
+    ] {
+        assert_eq!(modifying_statement(sql).as_deref(), Some(sql), "{sql}");
+    }
+}
+
+#[test]
+fn nested_comments_and_dollars_in_identifiers_do_not_hide_a_write() {
+    let found = modifying_statement("select 1 /* a /* b */ c */; delete from t");
+    assert_eq!(found.as_deref(), Some("delete from t"));
+    let found = modifying_statement("select foo$bar$x from t; delete from t");
+    assert_eq!(found.as_deref(), Some("delete from t"));
+}
