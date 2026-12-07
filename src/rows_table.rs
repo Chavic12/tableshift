@@ -539,7 +539,9 @@ impl RowsDelegate {
         let Some((pool, table)) = self.source.clone() else {
             return;
         };
-        if self.loading || !self.has_more {
+        // A page fetched while a save commits could be offset by the rows it deletes,
+        // so no page loads during a save.
+        if self.loading || self.saving || !self.has_more {
             return;
         }
         self.loading = true;
@@ -1233,6 +1235,14 @@ impl RowsDelegate {
         }
         let change_count = self.pending_count();
 
+        // A page already in flight may read the table after the save commits, at an
+        // offset that no longer accounts for the deleted rows: drop it and load it again
+        // once the save is done.
+        let dropped_page = self.loading;
+        if dropped_page {
+            self.generation += 1;
+            self.loading = false;
+        }
         self.saving = true;
         self.set_notice(format!("Saving {change_count} changes…"), false);
         cx.notify();
@@ -1287,6 +1297,9 @@ impl RowsDelegate {
                     }
                     Ok(Err(message)) => delegate.set_notice(message, true),
                     Err(err) => delegate.set_notice(format!("database task failed: {err}"), true),
+                }
+                if dropped_page {
+                    delegate.load_next_page(cx);
                 }
                 cx.notify();
             })
