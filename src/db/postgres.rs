@@ -67,6 +67,17 @@ pub async fn fetch_rows(
     // Every column reference is qualified with the table alias: a bare name would bind
     // to the `::text` output column of the same name, comparing and sorting as text.
     let qualified = |name: &str| format!("t.{}", quote_ident(name));
+    // The column as compared and sorted, and the type its filter value is cast to.
+    // `bit` without a length means bit(1), so bit(n) compares as `bit varying`; json has
+    // no equality or ordering operators, so it compares and sorts as jsonb.
+    let comparable = |column: &ColumnInfo| match column.base_type.as_str() {
+        "bit" => (qualified(&column.name), "bit varying".to_string()),
+        "json" => (
+            format!("{}::jsonb", qualified(&column.name)),
+            "jsonb".to_string(),
+        ),
+        _ => (qualified(&column.name), column.base_type.clone()),
+    };
 
     // Conditions joined with AND; each value is bound as $3, $4, … in order.
     let mut values = Vec::new();
@@ -74,13 +85,14 @@ pub async fn fetch_rows(
     for filter in &view.filters {
         let column = find(&filter.column)?;
         let col = qualified(&column.name);
+        let (compared, compared_type) = comparable(column);
         let param = format!("${}", values.len() + 3);
-        let cast = || format!("CAST({param} AS {})", column.base_type);
+        let cast = || format!("CAST({param} AS {compared_type})");
         conditions.push(match filter.op {
-            FilterOp::Equals => format!("{col} = {}", cast()),
-            FilterOp::NotEquals => format!("{col} <> {}", cast()),
-            FilterOp::GreaterThan => format!("{col} > {}", cast()),
-            FilterOp::LessThan => format!("{col} < {}", cast()),
+            FilterOp::Equals => format!("{compared} = {}", cast()),
+            FilterOp::NotEquals => format!("{compared} <> {}", cast()),
+            FilterOp::GreaterThan => format!("{compared} > {}", cast()),
+            FilterOp::LessThan => format!("{compared} < {}", cast()),
             FilterOp::Contains => format!("{col}::text ILIKE '%' || {param} || '%' ESCAPE E'\\\\'"),
             FilterOp::IsNull => format!("{col} IS NULL"),
             FilterOp::IsNotNull => format!("{col} IS NOT NULL"),
@@ -105,7 +117,7 @@ pub async fn fetch_rows(
             SortOrder::Ascending => "ASC",
             SortOrder::Descending => "DESC",
         };
-        order.push(format!("{} {direction}", qualified(&column.name)));
+        order.push(format!("{} {direction}", comparable(column).0));
     }
     order.extend(
         info.iter()
