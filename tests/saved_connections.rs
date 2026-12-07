@@ -146,13 +146,18 @@ fn a_failed_password_delete_keeps_the_entry() {
         ConfigFile::at(dir.path().join("config.json")),
         UndeletablePasswords::default(),
     );
-    let saved = store.save_connection("Shop", &settings("pw"), None).unwrap();
+    let saved = store
+        .save_connection("Shop", &settings("pw"), None)
+        .unwrap();
 
     let err = store.delete_connection(&saved.id).unwrap_err();
 
     assert_eq!(err, "keychain: locked");
     assert_eq!(store.config().unwrap().connections, vec![saved.clone()]);
-    assert_eq!(store.secrets().get(&saved.id).unwrap().as_deref(), Some("pw"));
+    assert_eq!(
+        store.secrets().get(&saved.id).unwrap().as_deref(),
+        Some("pw")
+    );
 }
 
 #[test]

@@ -296,7 +296,10 @@ async fn bit_columns_match_their_full_value() {
     let equals = filter("flags", FilterOp::Equals, "1010");
     assert_eq!(typed_ids(&mut tx, &typed, &equals).await, vec!["1"]);
     let not_equals = filter("flags", FilterOp::NotEquals, "1010");
-    assert_eq!(typed_ids(&mut tx, &typed, &not_equals).await, vec!["2", "3"]);
+    assert_eq!(
+        typed_ids(&mut tx, &typed, &not_equals).await,
+        vec!["2", "3"]
+    );
 }
 
 #[tokio::test]
@@ -309,7 +312,10 @@ async fn json_columns_filter_and_sort() {
     let equals = filter("doc", FilterOp::Equals, r#"{"a":1,"b":2}"#);
     assert_eq!(typed_ids(&mut tx, &typed, &equals).await, vec!["1"]);
     let not_equals = filter("doc", FilterOp::NotEquals, "[1]");
-    assert_eq!(typed_ids(&mut tx, &typed, &not_equals).await, vec!["1", "3"]);
+    assert_eq!(
+        typed_ids(&mut tx, &typed, &not_equals).await,
+        vec!["1", "3"]
+    );
     let greater = filter("doc", FilterOp::GreaterThan, r#"{"a":0}"#);
     assert_eq!(typed_ids(&mut tx, &typed, &greater).await, vec!["1"]);
 
@@ -318,5 +324,8 @@ async fn json_columns_filter_and_sort() {
         filters: Vec::new(),
     };
     // jsonb order: arrays before objects, then fewer keys first.
-    assert_eq!(typed_ids(&mut tx, &typed, &sorted).await, vec!["2", "3", "1"]);
+    assert_eq!(
+        typed_ids(&mut tx, &typed, &sorted).await,
+        vec!["2", "3", "1"]
+    );
 }
