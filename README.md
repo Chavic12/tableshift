@@ -25,7 +25,7 @@ saved in one transaction.
 
 **Browse and edit**
 - Virtualized grid that loads rows page by page, with sort, filters and column visibility.
-- Inline cell editing, new rows, deletions, Set NULL, undo / redo, all saved in one transaction.
+- Inline cell editing, new rows, deletions, Set NULL / back to DEFAULT, undo / redo, all saved in one transaction.
 - Select several rows (⌘-click, ⇧-click, ⇧↑/⇧↓) to delete, copy or export them together.
 - Details panel with every field of the selected row, a JSON inspector, and foreign keys you can follow.
 

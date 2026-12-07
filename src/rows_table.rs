@@ -334,6 +334,11 @@ impl RowsDelegate {
         self.new_rows_from.is_some_and(|from| row_ix >= from)
     }
 
+    /// Whether unsaved new rows exist, whose cells can go back to DEFAULT.
+    pub fn has_new_rows(&self) -> bool {
+        self.new_rows_from.is_some()
+    }
+
     /// Append an empty row to fill in; it is inserted on save.
     pub fn add_row(&mut self, cx: &mut Context<TableState<Self>>) -> bool {
         if let Err(reason) = &self.edit_target {
@@ -1121,6 +1126,37 @@ impl RowsDelegate {
             self.set_pending(row_ix, col_ix, None);
         } else {
             self.set_notice("Select a cell first", false);
+        }
+        cx.notify();
+    }
+
+    /// Put the selected cell of a new row back to its column DEFAULT (undoable).
+    /// `cell` is the table's selection, so its column is an on-screen position.
+    pub fn set_default(
+        &mut self,
+        cell: Option<(usize, usize)>,
+        cx: &mut Context<TableState<Self>>,
+    ) {
+        let cell = cell.map(|(row_ix, col_ix)| (row_ix, self.real_col(col_ix)));
+        match cell {
+            None => self.set_notice("Select a cell first", false),
+            Some((row_ix, _)) if self.deleted.contains(&row_ix) => self.set_notice(
+                "Row is marked for deletion; press Delete Row again to restore it",
+                false,
+            ),
+            Some((row_ix, _)) if !self.is_new(row_ix) => self.set_notice(
+                "Only new rows take DEFAULT; saved rows keep their stored value",
+                false,
+            ),
+            Some(cell) => {
+                self.active = None;
+                if self.pending.contains_key(&cell) {
+                    let before = self.snapshot();
+                    self.pending.remove(&cell);
+                    self.record(before);
+                    self.notice = None;
+                }
+            }
         }
         cx.notify();
     }

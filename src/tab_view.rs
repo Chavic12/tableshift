@@ -1101,6 +1101,8 @@ impl TabView {
             let saving = delegate.is_saving();
             let rows_for_add = rows.clone();
             let rows_for_null = rows.clone();
+            let rows_for_default = rows.clone();
+            let has_new_rows = delegate.has_new_rows();
             right = right
                 .when(editable, |el| {
                     el.child(
@@ -1136,6 +1138,22 @@ impl TabView {
                                 })
                             }),
                     )
+                    .when(has_new_rows, |el| {
+                        el.child(
+                            Button::new("set-default")
+                                .ghost()
+                                .xsmall()
+                                .label("DEFAULT")
+                                .tooltip("Put the selected cell of a new row back to its DEFAULT")
+                                .disabled(saving)
+                                .on_click(move |_, _, cx| {
+                                    rows_for_default.update(cx, |state, cx| {
+                                        let cell = state.selected_cell();
+                                        state.delegate_mut().set_default(cell, cx)
+                                    })
+                                }),
+                        )
+                    })
                     .child(Self::divider(cx))
                 })
                 .child(self.render_columns_picker(rows, cx))
