@@ -123,6 +123,38 @@ fn corrupt_config_file_is_reported_not_overwritten() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ not json");
 }
 
+/// Keeps passwords in memory but refuses to delete them, like a locked Keychain.
+#[derive(Default)]
+struct UndeletablePasswords(MemorySecrets);
+
+impl SecretStore for UndeletablePasswords {
+    fn get(&self, id: &str) -> Result<Option<String>, String> {
+        self.0.get(id)
+    }
+    fn set(&self, id: &str, password: &str) -> Result<(), String> {
+        self.0.set(id, password)
+    }
+    fn delete(&self, _: &str) -> Result<(), String> {
+        Err("keychain: locked".into())
+    }
+}
+
+#[test]
+fn a_failed_password_delete_keeps_the_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::new(
+        ConfigFile::at(dir.path().join("config.json")),
+        UndeletablePasswords::default(),
+    );
+    let saved = store.save_connection("Shop", &settings("pw"), None).unwrap();
+
+    let err = store.delete_connection(&saved.id).unwrap_err();
+
+    assert_eq!(err, "keychain: locked");
+    assert_eq!(store.config().unwrap().connections, vec![saved.clone()]);
+    assert_eq!(store.secrets().get(&saved.id).unwrap().as_deref(), Some("pw"));
+}
+
 #[test]
 fn theme_preference_persists_alongside_connections() {
     let dir = tempfile::tempdir().unwrap();
