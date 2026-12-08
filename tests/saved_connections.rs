@@ -111,6 +111,23 @@ fn delete_removes_the_entry_and_its_password() {
 }
 
 #[test]
+fn deleting_a_connection_whose_password_is_already_gone_removes_the_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store_in(&dir);
+    let keep = store.save_connection("Keep", &settings("a"), None).unwrap();
+    let half = store.save_connection("Half", &settings("b"), None).unwrap();
+    // A previous attempt removed the password but not the entry.
+    store.secrets().delete(&half.id).unwrap();
+    assert_eq!(store.secrets().get(&half.id).unwrap(), None);
+
+    store.delete_connection(&half.id).unwrap();
+
+    assert_eq!(store.config().unwrap().connections, vec![keep.clone()]);
+    assert_eq!(store.secrets().get(&half.id).unwrap(), None);
+    assert_eq!(store.secrets().get(&keep.id).unwrap().as_deref(), Some("a"));
+}
+
+#[test]
 fn corrupt_config_file_is_reported_not_overwritten() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.json");

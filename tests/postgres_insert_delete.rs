@@ -321,3 +321,86 @@ async fn an_update_can_take_the_key_of_a_row_deleted_in_the_same_save() {
         ]
     );
 }
+
+async fn setup_nodes(conn: &mut PgConnection) {
+    for sql in [
+        "CREATE SCHEMA tableshift_test",
+        "CREATE TABLE tableshift_test.nodes (\
+            id int PRIMARY KEY, \
+            parent int REFERENCES tableshift_test.nodes ON DELETE CASCADE, \
+            name text)",
+        "INSERT INTO tableshift_test.nodes VALUES (1, NULL, 'root'), (2, 1, 'child')",
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+}
+
+async fn nodes(conn: &mut PgConnection) -> Vec<(i32, Option<i32>, String)> {
+    sqlx::query_as("SELECT id, parent, name FROM tableshift_test.nodes ORDER BY id")
+        .fetch_all(conn)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn an_edited_row_removed_by_a_cascading_delete_saves_nothing_and_says_why() {
+    let mut conn = PgConnection::connect(&database_url()).await.unwrap();
+    let mut tx = conn.begin().await.unwrap();
+    setup_nodes(&mut tx).await;
+    let before = nodes(&mut tx).await;
+
+    let changes = TableChanges {
+        updates: vec![RowEdit {
+            key: key("2"),
+            values: values(&[("name", Some("renamed"))]),
+        }],
+        deletes: vec![key("1")],
+        ..Default::default()
+    };
+    let err = apply_changes(&mut tx, &table("nodes"), &changes)
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, EditError::RowRemovedByDelete), "{err}");
+    assert_eq!(
+        err.to_string(),
+        "Row no longer exists: a row deleted in this save may have removed it \
+         (ON DELETE CASCADE); no changes were saved"
+    );
+    assert_eq!(nodes(&mut tx).await, before);
+}
+
+#[tokio::test]
+async fn an_edited_row_missing_without_deletions_keeps_the_plain_message() {
+    let mut conn = PgConnection::connect(&database_url()).await.unwrap();
+    let mut tx = conn.begin().await.unwrap();
+    setup_nodes(&mut tx).await;
+    let before = nodes(&mut tx).await;
+
+    let changes = TableChanges {
+        updates: vec![
+            RowEdit {
+                key: key("1"),
+                values: values(&[("name", Some("top"))]),
+            },
+            RowEdit {
+                key: key("99"),
+                values: values(&[("name", Some("ghost"))]),
+            },
+        ],
+        ..Default::default()
+    };
+    let err = apply_changes(&mut tx, &table("nodes"), &changes)
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, EditError::RowNotFound), "{err}");
+    assert_eq!(
+        err.to_string(),
+        "Row no longer exists or its key changed; no changes were saved"
+    );
+    assert_eq!(nodes(&mut tx).await, before);
+}

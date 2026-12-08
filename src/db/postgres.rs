@@ -263,8 +263,14 @@ pub struct RowEdit {
 pub enum EditError {
     NoPrimaryKey,
     UnknownColumn(String),
-    KeyLength { given: usize, expected: usize },
+    KeyLength {
+        given: usize,
+        expected: usize,
+    },
     RowNotFound,
+    /// An edited row was missing after this save's deletions ran, so one of them
+    /// (for example through ON DELETE CASCADE) may have removed it.
+    RowRemovedByDelete,
     Database(sqlx::Error),
 }
 
@@ -280,6 +286,11 @@ impl std::fmt::Display for EditError {
             Self::RowNotFound => write!(
                 f,
                 "Row no longer exists or its key changed; no changes were saved"
+            ),
+            Self::RowRemovedByDelete => write!(
+                f,
+                "Row no longer exists: a row deleted in this save may have removed it \
+                 (ON DELETE CASCADE); no changes were saved"
             ),
             Self::Database(err) => write!(f, "{}", super::errors::describe(err)),
         }
@@ -737,7 +748,11 @@ pub async fn apply_changes(
         // Dropping `tx` on an early return rolls every change back.
         let rows = query.fetch_all(&mut *tx).await?;
         let [row] = rows.as_slice() else {
-            return Err(EditError::RowNotFound);
+            return Err(if changes.deletes.is_empty() {
+                EditError::RowNotFound
+            } else {
+                EditError::RowRemovedByDelete
+            });
         };
         let values = (0..edit.values.len())
             .map(|ix| row.try_get::<Option<String>, _>(ix))
