@@ -117,3 +117,9 @@ fn nested_block_comments_and_dollars_inside_identifiers_do_not_hide_statements()
         ["select foo$bar$x from t;", "select 2"]
     );
 }
+
+#[test]
+fn a_dollar_after_a_word_is_part_of_the_identifier_and_an_open_comment_runs_to_the_end() {
+    assert_eq!(statement_ranges("select x$$; delete from t; $$").len(), 3);
+    assert!(statement_ranges("/* a /* b */ delete from t").is_empty());
+}

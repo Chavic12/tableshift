@@ -145,3 +145,18 @@ fn nested_comments_and_dollars_in_identifiers_do_not_hide_a_write() {
     let found = modifying_statement("select foo$bar$x from t; delete from t");
     assert_eq!(found.as_deref(), Some("delete from t"));
 }
+
+#[test]
+fn hidden_writes_and_server_files_still_ask_around_copy_and_cursors() {
+    assert_eq!(
+        modifying_statement("COPY t TO STDOUT WITH (FORMAT csv)"),
+        None
+    );
+    for sql in [
+        "copy t to /* stdout */ '/tmp/f'",
+        "copy (select 'to stdout') to '/tmp/f'",
+        "declare c cursor for delete from t",
+    ] {
+        assert!(modifying_statement(sql).is_some(), "{sql}");
+    }
+}
