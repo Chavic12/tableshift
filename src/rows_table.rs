@@ -61,6 +61,15 @@ struct EditTarget {
     key_columns: Vec<usize>,
 }
 
+/// What a save writes, and where the stored values go back once it commits.
+struct PendingSave {
+    changes: TableChanges,
+    /// Edited columns of each updated row, in the order of `changes.updates`.
+    update_rows: BTreeMap<usize, Vec<usize>>,
+    /// Grid rows of `changes.inserts`, in order.
+    insert_rows: Vec<usize>,
+}
+
 /// The cell currently being typed into.
 struct ActiveEdit {
     row_ix: usize,
@@ -1205,70 +1214,24 @@ impl RowsDelegate {
     pub fn save(&mut self, cx: &mut Context<TableState<Self>>) {
         // A cell still being typed into counts as an edit.
         self.commit_edit(cx);
-        let (Some((pool, table)), Ok(target)) = (self.source.clone(), &self.edit_target) else {
+        let (Some((pool, table)), Ok(_)) = (self.source.clone(), &self.edit_target) else {
             return;
         };
         if self.saving || !self.has_changes() {
             return;
         }
-        let key_of = |row: &Vec<Option<SharedString>>| -> Option<Vec<String>> {
-            target
-                .key_columns
-                .iter()
-                .map(|&ix| row[ix].as_ref().map(|v| v.to_string()))
-                .collect()
-        };
-
-        // One UPDATE per kept existing row, so changing several key columns of a row works.
-        let mut update_rows: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-        for &(row_ix, col_ix) in self.pending.keys() {
-            if !self.is_new(row_ix) && !self.deleted.contains(&row_ix) {
-                update_rows.entry(row_ix).or_default().push(col_ix);
+        let PendingSave {
+            changes,
+            update_rows,
+            insert_rows,
+        } = match self.pending_changes() {
+            Ok(save) => save,
+            Err(message) => {
+                self.set_notice(message, true);
+                cx.notify();
+                return;
             }
-        }
-        let mut changes = TableChanges::default();
-        for (&row_ix, cols) in &update_rows {
-            let Some(key) = key_of(&self.rows[row_ix]) else {
-                self.set_notice("A primary key value is NULL; cannot locate the row", true);
-                cx.notify();
-                return;
-            };
-            let values = cols
-                .iter()
-                .map(|&col_ix| {
-                    (
-                        self.column_names[col_ix].clone(),
-                        self.pending[&(row_ix, col_ix)].clone(),
-                    )
-                })
-                .collect();
-            changes.updates.push(RowEdit { key, values });
-        }
-        for &row_ix in self.deleted.iter().filter(|ix| !self.is_new(**ix)) {
-            let Some(key) = key_of(&self.rows[row_ix]) else {
-                self.set_notice("A primary key value is NULL; cannot locate the row", true);
-                cx.notify();
-                return;
-            };
-            changes.deletes.push(key);
-        }
-        let insert_rows: Vec<usize> = self
-            .new_rows_from
-            .map(|from| {
-                (from..self.rows.len())
-                    .filter(|ix| !self.deleted.contains(ix))
-                    .collect()
-            })
-            .unwrap_or_default();
-        for &row_ix in &insert_rows {
-            let values = (0..self.columns.len())
-                .filter_map(|col_ix| {
-                    let value = self.pending.get(&(row_ix, col_ix))?;
-                    Some((self.column_names[col_ix].clone(), value.clone()))
-                })
-                .collect();
-            changes.inserts.push(RowInsert { values });
-        }
+        };
         let change_count = self.pending_count();
 
         // A page already in flight may read the table after the save commits, at an
@@ -1342,6 +1305,69 @@ impl RowsDelegate {
             .ok();
         })
         .detach();
+    }
+
+    /// What a save sends: one UPDATE per kept existing row, the deleted existing rows,
+    /// and one INSERT per kept new row listing only the cells that were set (the others
+    /// take their DEFAULT). `Err` when the table is read-only or a key value is NULL.
+    fn pending_changes(&self) -> Result<PendingSave, String> {
+        let target = self.edit_target.as_ref().map_err(Clone::clone)?;
+        let key_of = |row: &Vec<Option<SharedString>>| -> Option<Vec<String>> {
+            target
+                .key_columns
+                .iter()
+                .map(|&ix| row[ix].as_ref().map(|v| v.to_string()))
+                .collect()
+        };
+
+        // One UPDATE per kept existing row, so changing several key columns of a row works.
+        let mut update_rows: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for &(row_ix, col_ix) in self.pending.keys() {
+            if !self.is_new(row_ix) && !self.deleted.contains(&row_ix) {
+                update_rows.entry(row_ix).or_default().push(col_ix);
+            }
+        }
+        const NULL_KEY: &str = "A primary key value is NULL; cannot locate the row";
+        let mut changes = TableChanges::default();
+        for (&row_ix, cols) in &update_rows {
+            let key = key_of(&self.rows[row_ix]).ok_or(NULL_KEY)?;
+            let values = cols
+                .iter()
+                .map(|&col_ix| {
+                    (
+                        self.column_names[col_ix].clone(),
+                        self.pending[&(row_ix, col_ix)].clone(),
+                    )
+                })
+                .collect();
+            changes.updates.push(RowEdit { key, values });
+        }
+        for &row_ix in self.deleted.iter().filter(|ix| !self.is_new(**ix)) {
+            let key = key_of(&self.rows[row_ix]).ok_or(NULL_KEY)?;
+            changes.deletes.push(key);
+        }
+        let insert_rows: Vec<usize> = self
+            .new_rows_from
+            .map(|from| {
+                (from..self.rows.len())
+                    .filter(|ix| !self.deleted.contains(ix))
+                    .collect()
+            })
+            .unwrap_or_default();
+        for &row_ix in &insert_rows {
+            let values = (0..self.columns.len())
+                .filter_map(|col_ix| {
+                    let value = self.pending.get(&(row_ix, col_ix))?;
+                    Some((self.column_names[col_ix].clone(), value.clone()))
+                })
+                .collect();
+            changes.inserts.push(RowInsert { values });
+        }
+        Ok(PendingSave {
+            changes,
+            update_rows,
+            insert_rows,
+        })
     }
 }
 
@@ -1610,5 +1636,98 @@ impl TableDelegate for RowsDelegate {
 
     fn load_more(&mut self, _: &mut Window, cx: &mut Context<TableState<Self>>) {
         self.load_next_page(cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{EditTarget, RowsDelegate};
+    use gpui_kit::component::table::TableState;
+    use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+    use tableshift::db::RowPage;
+    use tableshift::db::postgres::RowInsert;
+
+    /// A browsed table `id, name` keyed by `id`, with one stored row.
+    fn editable_table(
+        cx: &mut TestAppContext,
+    ) -> (Entity<TableState<RowsDelegate>>, &mut VisualTestContext) {
+        cx.update(gpui_kit::init);
+        let cx = cx.add_empty_window();
+        let mut delegate = RowsDelegate::from_page(RowPage {
+            columns: vec!["id".into(), "name".into()],
+            rows: vec![vec![Some("1".into()), Some("stored".into())]],
+        });
+        delegate.edit_target = Ok(EditTarget {
+            key_columns: vec![0],
+        });
+        let table = cx.update(|window, cx| cx.new(|cx| TableState::new(delegate, window, cx)));
+        (table, cx)
+    }
+
+    fn inserts(
+        table: &Entity<TableState<RowsDelegate>>,
+        cx: &mut VisualTestContext,
+    ) -> Vec<RowInsert> {
+        cx.update(|_, cx| {
+            table
+                .read(cx)
+                .delegate()
+                .pending_changes()
+                .expect("changes build")
+                .changes
+                .inserts
+        })
+    }
+
+    /// S53: a new row's cell typed with Enter, then put back with Set DEFAULT, is left
+    /// out of the INSERT; undo brings the typed value back into it.
+    #[gpui_kit::test]
+    async fn set_default_leaves_cell_out_of_insert_and_undo_restores_it(cx: &mut TestAppContext) {
+        let (table, cx) = editable_table(cx);
+        let (new_row, name_col) = (1, 1);
+
+        // "+ Row", then double-click the `name` cell, type and press Enter.
+        cx.update(|window, cx| {
+            table.update(cx, |state, cx| {
+                assert!(state.delegate_mut().add_row(cx));
+                state
+                    .delegate_mut()
+                    .start_edit(new_row, name_col, window, cx);
+                let input = state
+                    .delegate()
+                    .active
+                    .as_ref()
+                    .expect("cell editor open")
+                    .input
+                    .clone();
+                input.update(cx, |input, cx| input.set_value("typed", window, cx));
+                state.delegate_mut().commit_active_edit(cx);
+            })
+        });
+        assert_eq!(
+            inserts(&table, cx),
+            vec![RowInsert {
+                values: vec![("name".into(), Some("typed".into()))],
+            }]
+        );
+
+        // Set DEFAULT on that cell: the column is omitted, so it takes its DEFAULT.
+        cx.update(|_, cx| {
+            table.update(cx, |state, cx| {
+                state
+                    .delegate_mut()
+                    .set_default(Some((new_row, name_col)), cx)
+            })
+        });
+        assert_eq!(inserts(&table, cx), vec![RowInsert { values: vec![] }]);
+
+        // ⌘Z: the typed value is back in the INSERT.
+        cx.update(|_, cx| table.update(cx, |state, cx| state.delegate_mut().undo(cx)));
+        assert_eq!(
+            inserts(&table, cx),
+            vec![RowInsert {
+                values: vec![("name".into(), Some("typed".into()))],
+            }]
+        );
     }
 }
