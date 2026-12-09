@@ -7,6 +7,7 @@ pub mod guard;
 pub mod history;
 pub mod import;
 pub mod json_view;
+pub mod launcher;
 pub mod row_selection;
 pub mod saved_queries;
 pub mod sql_format;

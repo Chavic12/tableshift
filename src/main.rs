@@ -1123,12 +1123,12 @@ impl Root {
         let appearance = cx.observe_window_appearance(window, |_, window, cx| {
             theme_mode::follow_system(window, cx);
         });
-        let (screen, subscription) = Self::form_screen(&settings, window, cx);
+        let (screen, subscription, observer) = Self::form_screen(&settings, window, cx);
         Self {
             settings,
             screen,
             _subscription: Some(subscription),
-            _workspace_observer: None,
+            _workspace_observer: Some(observer),
             _appearance: appearance,
             switching: None,
             environment: None,
@@ -1139,19 +1139,22 @@ impl Root {
         settings: &ConnectionSettings,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> (Screen, Subscription) {
+    ) -> (Screen, Subscription, Subscription) {
         let form = cx.new(|cx| ConnectForm::new(settings, window, cx));
         let subscription =
             cx.subscribe_in(&form, window, |this, _, event: &Connected, window, cx| {
                 this.show_workspace(event.pool.clone(), event.settings.clone(), window, cx);
             });
-        (Screen::Form(form), subscription)
+        // The title bar follows the launcher (selected connection's stripe, form title).
+        let observer = cx.observe(&form, |_, _, cx| cx.notify());
+        (Screen::Form(form), subscription, observer)
     }
 
     fn show_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (screen, subscription) = Self::form_screen(&self.settings, window, cx);
+        let (screen, subscription, observer) = Self::form_screen(&self.settings, window, cx);
         self.screen = screen;
         self._subscription = Some(subscription);
+        self._workspace_observer = Some(observer);
         cx.notify();
     }
 
@@ -1233,13 +1236,7 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let started = app_store::get(cx)
-            .ok_or_else(|| "No config directory".to_string())
-            .and_then(|store| store.settings_for(&saved))
-            .and_then(|settings| {
-                connect_form::spawn_connect(&settings).map(|handle| (settings, handle))
-            });
-        let (settings, handle) = match started {
+        let (settings, handle) = match connect_form::start_saved(&saved, cx) {
             Ok(started) => started,
             Err(err) => {
                 let message = format!("Could not connect to \"{}\"", saved.name);
@@ -1251,17 +1248,12 @@ impl Root {
         self.switching = Some(saved.name.clone());
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
-            let result = handle.await;
+            let result = connect_form::outcome(handle.await);
             this.update_in(cx, |this, window, cx| {
                 this.switching = None;
                 match result {
-                    Ok(Ok(pool)) => this.show_workspace(pool, settings, window, cx),
-                    failed => {
-                        let err = match failed {
-                            Ok(Err(err)) => tableshift::db::errors::describe(&err),
-                            Err(err) => format!("database task failed: {err}"),
-                            Ok(Ok(_)) => unreachable!(),
-                        };
+                    Ok(pool) => this.show_workspace(pool, settings, window, cx),
+                    Err(err) => {
                         let message = format!("Could not connect to \"{}\"", saved.name);
                         let _answer =
                             window.prompt(PromptLevel::Critical, &message, Some(&err), &["OK"], cx);
@@ -1278,17 +1270,9 @@ impl Root {
     /// new-query and history as icon buttons on the right.
     fn render_title_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
-        let Screen::Workspace(workspace) = &self.screen else {
-            return TitleBar::new()
-                .child(
-                    h_flex()
-                        .flex_1()
-                        .justify_center()
-                        .text_xs()
-                        .text_color(muted)
-                        .child("tableshift"),
-                )
-                .into_any_element();
+        let workspace = match &self.screen {
+            Screen::Workspace(workspace) => workspace,
+            Screen::Form(form) => return Self::render_launcher_title_bar(form, cx),
         };
         let (connection, table, history_open) = {
             let workspace = workspace.read(cx);
@@ -1446,6 +1430,66 @@ impl Root {
     }
 }
 
+impl Root {
+    /// The start window's title: "tableshift — Connect", the theme toggle on the right and
+    /// a stripe in the selected connection's environment color.
+    fn render_launcher_title_bar(form: &Entity<ConnectForm>, cx: &mut Context<Self>) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        let (form_title, environment) = {
+            let form = form.read(cx);
+            (form.form_title(), form.accent_environment(cx))
+        };
+        // Laid over the bar's bottom border across the whole window width; inside the
+        // TitleBar it would start after the traffic-light padding.
+        let stripe = environment.map(|environment| {
+            div()
+                .absolute()
+                .bottom_0()
+                .left_0()
+                .right_0()
+                .h(px(2.))
+                .bg(env_style::color(environment, cx))
+        });
+        let bar = TitleBar::new().child(
+            h_flex()
+                .flex_1()
+                .pr_2()
+                .child(div().flex_1())
+                .child(
+                    h_flex()
+                        .gap_1()
+                        .text_xs()
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child("tableshift"))
+                        .child(
+                            div()
+                                .text_color(muted)
+                                .child(format!("— {}", form_title.unwrap_or("Connect"))),
+                        ),
+                )
+                .child(
+                    h_flex().flex_1().justify_end().child(
+                        Button::new("toggle-theme")
+                            .ghost()
+                            .xsmall()
+                            .icon(Icon::new(if cx.theme().is_dark() {
+                                IconName::Sun
+                            } else {
+                                IconName::Moon
+                            }))
+                            .tooltip(theme_mode::toggle_label(cx))
+                            .on_click(|_, window, cx| theme_mode::toggle(window, cx)),
+                    ),
+                ),
+        );
+        div()
+            .flex_none()
+            .relative()
+            .child(bar)
+            .children(stripe)
+            .into_any_element()
+    }
+}
+
 impl Render for Root {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let screen = match &self.screen {
@@ -1495,6 +1539,7 @@ fn main() {
             app_store::init(cx);
             app_store::init_history(cx);
             app_store::init_queries(cx);
+            cx.bind_keys(connect_form::key_bindings());
             cx.bind_keys([
                 KeyBinding::new("cmd-s", SaveChanges, None),
                 KeyBinding::new("cmd-t", NewQueryTab, None),

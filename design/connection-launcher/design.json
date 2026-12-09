@@ -1,0 +1,27 @@
+{
+  "title": "Connection launcher",
+  "brief": "tableshift start window: find a saved PostgreSQL connection, single-click to inspect, double-click or Enter to connect, with in-place connecting/error states, new-connection entry, empty state, keyboard hints and a visible danger treatment for production.",
+  "artboards": [
+    {
+      "file": "01-command-launcher.html",
+      "title": "Command launcher + live preview",
+      "tradeoff": "Fastest keyboard path (type, ↵, ⌘1–9 quick connect) with a rich preview; environment is a filter chip, so the overall prod/non-prod map is less spatial and mouse users get a denser list.",
+      "width": 1100,
+      "height": 720
+    },
+    {
+      "file": "02-environment-lanes.html",
+      "title": "Environment pipeline lanes",
+      "tradeoff": "Strongest safety model: production lives in its own hazard lane and needs a second ↵/double-click; costs one extra step for prod, lanes waste space when one environment holds most connections, and long hosts truncate in narrow cards.",
+      "width": 1100,
+      "height": 720
+    },
+    {
+      "file": "03-dossier-split.html",
+      "title": "Split list + connection dossier",
+      "tradeoff": "Most context before connecting (details, recent tables that open directly, connect history, read-only session default for prod); familiar sidebar layout is closest to TablePlus and proposes new data (history, recent tables, read-only sessions) the app doesn't track yet.",
+      "width": 1100,
+      "height": 720
+    }
+  ]
+}

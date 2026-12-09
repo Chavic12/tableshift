@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tableshift — Connection launcher · Environment lanes</title>
+<style>
+:root{color-scheme:dark;--bg:#0d0d0d;--panel:#141414;--raise:#1a1a1a;--hover:#1e1e1e;--sel:#242424;--border:#262626;--border-strong:#3a3a3a;--text:#e5e5e5;--muted:#8a8a8a;--primary:#fafafa;--on-primary:#0d0d0d;--focus:#8ab4ff;
+--local:#4ade80;--dev:#60a5fa;--stg:#fbbf24;--prd:#f87171;--prd-solid:#dc2626;--prd-tint:rgba(239,68,68,.06);--err-bg:rgba(239,68,68,.09);
+--mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;--sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif}
+[data-theme=light]{color-scheme:light;--bg:#f2f2f3;--panel:#fff;--raise:#fafafa;--hover:#f3f3f4;--sel:#ececef;--border:#e4e4e7;--border-strong:#c8c8ce;--text:#18181b;--muted:#5d5d66;--primary:#18181b;--on-primary:#fff;--focus:#2563eb;
+--local:#15803d;--dev:#1d4ed8;--stg:#b45309;--prd:#b91c1c;--prd-tint:rgba(220,38,38,.045);--err-bg:rgba(220,38,38,.06)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.45 var(--sans);-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+kbd{font:11px/1 var(--sans);border:1px solid var(--border-strong);border-bottom-width:2px;border-radius:4px;padding:2px 5px;background:var(--raise)}
+.win{display:flex;flex-direction:column;height:100vh;min-height:560px;background:var(--bg)}
+.title{height:38px;flex:none;display:flex;align-items:center;padding:0 12px;position:relative;background:var(--panel);border-bottom:1px solid var(--border)}
+.lights{display:flex;gap:8px}.lights i{width:12px;height:12px;border-radius:50%;background:#ff5f57}.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+.title h1{position:absolute;inset:0;margin:0;display:grid;place-items:center;font-size:13px;font-weight:600;pointer-events:none}
+.stripe{position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--env,transparent)}
+.bar{flex:none;display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--border)}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;letter-spacing:-.01em;margin-right:8px}
+.search{display:flex;align-items:center;gap:8px;width:340px;height:32px;padding:0 10px;border:1px solid var(--border-strong);border-radius:8px;background:var(--bg);color:var(--muted)}
+.search:focus-within{border-color:var(--focus)}
+.search input{flex:1;border:0;background:none;outline:none;min-width:0;color:var(--text)}
+.search input::placeholder{color:var(--muted)}
+.count{color:var(--muted);font-size:12px}
+.sp{flex:1}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:32px;padding:0 12px;border-radius:7px;border:1px solid var(--border-strong);background:var(--raise);cursor:pointer;font-weight:500;white-space:nowrap}
+.btn:hover{background:var(--hover)}
+.btn.primary{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
+.btn.danger{background:var(--prd-solid);border-color:var(--prd-solid);color:#fff}
+.btn.ghost{background:none;border-color:transparent;color:var(--muted)}.btn.ghost:hover{color:var(--text);background:var(--hover)}
+.btn.sm{height:26px;padding:0 9px;font-size:12px}
+.btn kbd{background:transparent;border-color:currentColor;opacity:.7}
+.iconbtn{width:32px;height:32px;border-radius:7px;border:1px solid transparent;background:none;display:grid;place-items:center;cursor:pointer;color:var(--muted)}
+.iconbtn:hover{background:var(--hover);color:var(--text)}
+/* board */
+.board{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;padding:14px 16px;overflow:auto;outline:none}
+.lanes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;flex:1;min-height:300px}
+.lane{border:1px solid var(--border);border-radius:12px;background:var(--panel);display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.lh{padding:10px 12px 9px;border-bottom:1px solid var(--border);display:flex;gap:8px;align-items:flex-start;position:relative}
+.lh::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--c)}
+.lh .t{font:700 11px/1.2 var(--sans);letter-spacing:.08em;color:var(--c);display:flex;align-items:center;gap:6px}
+.lh .d{font-size:11.5px;color:var(--muted);margin-top:2px}
+.lh .n{margin-left:auto;font:600 11px var(--sans);color:var(--muted);font-variant-numeric:tabular-nums}
+.lh .arrow{position:absolute;right:-13px;top:14px;color:var(--border-strong);z-index:2}
+.lane.prd{background:linear-gradient(var(--prd-tint),var(--prd-tint)),var(--panel);border-color:color-mix(in srgb,var(--prd) 45%,var(--border))}
+.lane.prd .lh::before{height:6px;background:repeating-linear-gradient(-45deg,#dc2626 0 8px,#111 8px 16px)}
+.cards{padding:10px;display:flex;flex-direction:column;gap:8px;overflow:auto;flex:1}
+.card{position:relative;border:1px solid var(--border);border-radius:10px;background:var(--raise);padding:10px 12px 10px 14px;cursor:default;user-select:none;overflow:hidden}
+.card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--c);opacity:.85}
+.card:hover{border-color:var(--border-strong)}
+.card[aria-selected=true]{border-color:var(--text);box-shadow:0 0 0 1px var(--text) inset}
+.lane.prd .card::before{width:4px;background:repeating-linear-gradient(-45deg,var(--prd) 0 5px,transparent 5px 9px)}
+.cn{font-weight:600;display:flex;gap:6px;align-items:center;margin-bottom:3px}
+.cn span.nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mono{font:12px/1.45 var(--mono);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cf{display:flex;justify-content:space-between;margin-top:6px;font-size:11px;color:var(--muted)}
+.badge{font:600 9.5px/1 var(--sans);letter-spacing:.05em;padding:3px 5px;border-radius:4px;border:1px solid var(--border-strong);color:var(--muted);flex:none}
+.card.armed{border-color:var(--prd-solid);box-shadow:0 0 0 1px var(--prd-solid) inset;background:var(--err-bg)}
+.card.armed .warn{color:var(--prd);font-weight:600;font-size:12px;margin-top:6px}
+.drain{position:absolute;left:0;bottom:0;height:3px;background:var(--prd-solid);animation:drain 4s linear forwards}
+@keyframes drain{from{width:100%}to{width:0}}
+.card.busy .prog{position:absolute;left:0;bottom:0;height:3px;background:var(--c);transition:width .4s}
+.card.err{border-color:color-mix(in srgb,var(--prd) 60%,transparent);background:var(--err-bg)}
+.card.err .msg{color:var(--prd);font-size:12px;margin-top:6px}
+.card.ok{border-color:var(--local)}
+.row{display:flex;gap:6px;margin-top:8px}
+.state{display:flex;gap:8px;align-items:center;font-size:12px;margin-top:6px}
+.spin{width:13px;height:13px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+.slot{border:1px dashed var(--border-strong);border-radius:10px;padding:12px;color:var(--muted);background:none;text-align:left;cursor:pointer;font-size:12px}
+.slot:hover{color:var(--text);border-color:var(--muted)}
+.none{border:1px solid var(--border);border-radius:12px;background:var(--panel);display:flex;align-items:center;gap:10px;padding:8px 10px;flex:none}
+.none .lbl{font:700 11px var(--sans);letter-spacing:.08em;color:var(--muted);width:120px;flex:none;padding-left:4px}
+.none .cards{flex-direction:row;padding:0;overflow:auto}
+.none .card{width:250px;flex:none}
+.hero{border:1px dashed var(--border-strong);border-radius:12px;padding:16px 18px;display:flex;align-items:center;gap:16px;background:var(--panel)}
+.hero h2{margin:0 0 2px;font-size:15px}.hero p{margin:0;color:var(--muted)}
+/* inspector */
+.insp{flex:none;min-height:64px;display:flex;align-items:center;gap:16px;padding:10px 16px;background:var(--panel);border-top:1px solid var(--border)}
+.insp .who{min-width:0;flex:1}
+.insp .who b{font-size:14px}
+.tag{font:700 10px/1 var(--sans);letter-spacing:.07em;color:var(--c);display:inline-flex;gap:5px;align-items:center;margin-right:8px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--c);flex:none}
+.facts{display:flex;gap:18px;color:var(--muted);font-size:12px}
+.facts b{display:block;color:var(--text);font-weight:500;font-family:var(--mono);font-size:12px}
+.status{flex:none;height:32px;display:flex;align-items:center;gap:16px;padding:0 14px;border-top:1px solid var(--border);font-size:11.5px;color:var(--muted);background:var(--raise)}
+.status span{display:inline-flex;gap:4px;align-items:center}
+.mock{margin-left:auto;border:1px dashed var(--border-strong);background:none;border-radius:6px;padding:3px 8px;cursor:pointer;color:var(--muted);font-size:11px}
+/* dialog */
+dialog{border:1px solid var(--border-strong);border-radius:12px;background:var(--panel);color:var(--text);padding:0;width:460px;margin-top:96px;box-shadow:0 24px 60px rgba(0,0,0,.45)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+.dh{padding:14px 18px;border-bottom:1px solid var(--border);font-weight:600}
+.db{padding:16px 18px;display:grid;gap:12px}
+.g2{display:grid;grid-template-columns:1fr 100px;gap:10px}
+label.f{display:grid;gap:5px;font-size:12px;color:var(--muted)}
+label.f input{height:32px;border-radius:7px;border:1px solid var(--border-strong);background:var(--bg);padding:0 10px;font:13px var(--mono);color:var(--text)}
+label.f input:focus{outline:2px solid var(--focus);outline-offset:0}
+.chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--border);background:none;cursor:pointer;color:var(--muted);font-size:12px}
+.chip[aria-checked=true]{background:var(--sel);color:var(--text);border-color:var(--border-strong)}
+.df{padding:12px 18px;border-top:1px solid var(--border);display:flex;gap:8px;justify-content:flex-end;align-items:center}
+.hint{font-size:12px;color:var(--muted);margin-right:auto}
+@media (max-width:900px){.lanes{grid-template-columns:repeat(2,minmax(0,1fr))}.facts{display:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.drain{width:100%}.spin{border-right-color:currentColor;opacity:.6}}
+</style>
+</head>
+<body>
+<div class="win">
+  <header class="title"><div class="lights" aria-hidden="true"><i></i><i></i><i></i></div><h1>tableshift</h1><div class="stripe" id="stripe" aria-hidden="true"></div></header>
+  <div class="bar" role="toolbar" aria-label="Launcher">
+    <div class="brand"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M2 9h20M9 9v12" stroke="currentColor" stroke-width="1.8"/><path d="m14 14 2.5 2.5L14 19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>tableshift</div>
+    <div class="search"><svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="m13 13 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><label for="q" class="sr">Filter connections by name, host, database or user</label><input id="q" placeholder="Filter by name, host, database, user" autocomplete="off" spellcheck="false"><button class="btn ghost sm" id="clr" type="button" hidden>Clear</button></div>
+    <span class="count" id="count" aria-live="polite"></span>
+    <span class="sp"></span>
+    <button class="btn primary" id="newBtn" type="button">New connection <kbd>⌘N</kbd></button>
+    <button class="iconbtn" id="theme" type="button" aria-label="Switch to light theme"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5a6.5 6.5 0 1 0 0 13V1.5Z" fill="currentColor"/><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor"/></svg></button>
+  </div>
+  <main class="board" id="board" role="listbox" aria-label="Saved connections by environment" tabindex="0"></main>
+  <section class="insp" id="insp" aria-label="Selected connection"></section>
+  <footer class="status" aria-label="Keyboard shortcuts">
+    <span><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> Move</span>
+    <span><kbd>↵</kbd> / double-click Connect</span>
+    <span style="color:var(--prd)">Production: confirm twice</span>
+    <span><kbd>⌘N</kbd> New</span><span><kbd>⌫</kbd> Delete</span><span><kbd>esc</kbd> Cancel</span>
+    <button class="mock" id="mockEmpty" type="button" aria-pressed="false">Mockup: empty state</button>
+  </footer>
+  <div class="sr" role="status" aria-live="polite" id="live"></div>
+</div>
+
+<dialog id="dlg" aria-labelledby="dlgT">
+  <form id="nf" method="dialog" novalidate>
+    <div class="dh" id="dlgT">New connection</div>
+    <div class="db">
+      <div class="g2"><label class="f">Host<input name="host" placeholder="db.example.com"></label><label class="f">Port<input name="port" value="5432" inputmode="numeric"></label></div>
+      <div class="g2" style="grid-template-columns:1fr 1fr"><label class="f">User<input name="user" placeholder="postgres"></label><label class="f">Password<input name="pw" type="password" autocomplete="off"></label></div>
+      <label class="f">Database<input name="db" placeholder="postgres"></label>
+      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="save" checked> Save this connection</label>
+      <label class="f">Name<input name="name" placeholder="e.g. Shop · Staging" style="font-family:var(--sans)"></label>
+      <div><div class="f" id="envl" style="font-size:12px;color:var(--muted);margin-bottom:6px">Environment</div><div role="radiogroup" aria-labelledby="envl" id="envs" style="display:flex;gap:6px;flex-wrap:wrap"></div></div>
+      <p id="ferr" role="alert" style="margin:0;color:var(--prd);font-size:12px"></p>
+    </div>
+    <div class="df"><span class="hint" id="land"></span><button class="btn" value="cancel" type="button" id="dCancel">Cancel</button><button class="btn primary" type="submit" id="dOk">Connect <kbd>↵</kbd></button></div>
+  </form>
+</dialog>
+
+<script>
+const ENV={local:{label:'LOCAL',name:'Local',d:'Your machine',c:'var(--local)'},dev:{label:'DEVELOPMENT',name:'Development',d:'Shared dev servers',c:'var(--dev)'},stg:{label:'STAGING',name:'Staging',d:'Pre-release copies',c:'var(--stg)'},prd:{label:'PRODUCTION',name:'Production',d:'Live data · confirm to connect',c:'var(--prd)'}};
+const LANES=['local','dev','stg','prd','none'];
+const SEED=[
+ {id:'local',name:'Local dev',host:'127.0.0.1',port:5432,user:'postgres',db:'shop_dev',env:'local',last:'12 min ago',ver:'PostgreSQL 16.3'},
+ {id:'inv',name:'Inventory demo',host:'localhost',port:5433,user:'chavi',db:'tableshift_inventory',env:null,last:'3 weeks ago',ver:'PostgreSQL 16.3'},
+ {id:'dw',name:'Analytics warehouse',host:'10.0.4.12',port:5432,user:'analyst',db:'dw',env:'dev',fail:true,last:'5 days ago',ver:'PostgreSQL 15.4'},
+ {id:'auth',name:'Auth service',host:'auth-db.dev.internal',port:6432,user:'svc_auth',db:'auth',env:'dev',last:'1 week ago',ver:'PostgreSQL 16.1'},
+ {id:'shop-stg',name:'Shop · Staging',host:'staging-db.shop.internal',port:5432,user:'deploy',db:'shop_stg',env:'stg',last:'Yesterday',ver:'PostgreSQL 16.3'},
+ {id:'reports',name:'Reporting sandbox',host:'reports.staging.internal',port:5432,user:'analyst',db:'reports_stg',env:'stg',last:'2 weeks ago',ver:'PostgreSQL 16.2'},
+ {id:'shop-prd',name:'Shop · Production',host:'db.shop.internal',port:5432,user:'app_admin',db:'shop_prd',env:'prd',last:'2 h ago',ver:'PostgreSQL 16.3'},
+ {id:'billing',name:'Billing replica',host:'billing-ro.prod.internal',port:5432,user:'readonly',db:'billing',env:'prd',ro:true,last:'Yesterday',ver:'PostgreSQL 15.6'}
+];
+const STEPS=c=>['Resolving '+c.host,'Opening TCP :'+c.port,'Negotiating TLS','Authenticating as '+c.user];
+let items=SEED.map(x=>({...x})),q='',sel='local',conn=null,armedPrd=null,armedDel=null,timers=[],armT=null,presetEnv='';
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const live=m=>{$('#live').textContent='';setTimeout(()=>$('#live').textContent=m,30)};
+const laneOf=c=>c.env||'none';
+const match=c=>{const t=q.trim().toLowerCase();return !t||[c.name,c.host,c.db,c.user].join(' ').toLowerCase().includes(t)};
+const inLane=k=>items.filter(c=>laneOf(c)===k&&match(c));
+const order=()=>LANES.flatMap(inLane);
+function cardHTML(c){
+ const e=c.env?ENV[c.env]:{c:'var(--muted)'},isC=conn&&conn.id===c.id,s=c.id===sel;
+ let cls='card',body=`<div class="mono">${esc(c.host)}:${c.port}</div><div class="mono" style="color:var(--text)">${esc(c.db)}</div><div class="cf"><span>${esc(c.user)}</span><span>${esc(c.last)}</span></div>`;
+ if(armedPrd===c.id){cls+=' armed';body=`<div class="mono">${esc(c.host)} / ${esc(c.db)}</div><div class="warn">Connect to live production? Press <kbd>↵</kbd> or double-click again</div><div class="drain" aria-hidden="true"></div>`}
+ if(isC&&conn.status==='connecting'){cls+=' busy';body=`<div class="mono">${esc(c.host)} / ${esc(c.db)}</div><div class="state"><span class="spin" aria-hidden="true"></span><span>${esc(STEPS(c)[conn.step])}…</span></div><div class="row"><button class="btn sm ghost" data-act="cancel" type="button">Cancel <kbd>esc</kbd></button></div><div class="prog" style="width:${(conn.step+1)/4*100}%"></div>`}
+ if(isC&&conn.status==='error'){cls+=' err';body=`<div class="mono">${esc(c.host)}:${c.port}</div><div class="msg" role="alert">Timed out after 10 s — the server didn’t respond. Is your VPN on?</div><div class="row"><button class="btn sm" data-act="retry" type="button">Retry</button><button class="btn sm ghost" type="button">Edit</button></div>`}
+ if(isC&&conn.status==='ok'){cls+=' ok';body=`<div class="mono">${esc(c.host)} / ${esc(c.db)}</div><div class="state" style="color:var(--local)">✓ Connected — opening workspace…</div>`}
+ return `<div class="${cls}" role="option" id="o-${c.id}" data-id="${c.id}" aria-selected="${s}" style="--c:${e.c}"><div class="cn"><span class="nm">${esc(c.name)}</span>${c.ro?'<span class="badge">READ-ONLY</span>':''}${c.env==='prd'?'<svg width="12" height="12" viewBox="0 0 16 16" aria-label="Production" role="img" style="margin-left:auto;color:var(--prd);flex:none"><path d="M8 1 15 14H1Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 6v4M8 11.5v.5" stroke="currentColor" stroke-width="1.6"/></svg>':''}</div>${body}</div>`;
+}
+function render(){
+ const B=$('#board'),total=items.length,shown=order().length;
+ $('#count').textContent=!total?'':q?`${shown} of ${total} match`:`${total} connections`;
+ $('#clr').hidden=!q;
+ let html='';
+ if(!total) html+=`<div class="hero"><svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><ellipse cx="20" cy="10" rx="13" ry="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 10v20c0 2.8 5.8 5 13 5s13-2.2 13-5V10M7 20c0 2.8 5.8 5 13 5s13-2.2 13-5" fill="none" stroke="currentColor" stroke-width="2"/></svg><div style="flex:1"><h2>No saved connections yet</h2><p>Saved connections land in the lane of their environment, so production always sits apart. Start with your local database.</p></div><button class="btn primary" data-act="new" type="button">New connection <kbd>⌘N</kbd></button></div>`;
+ else if(q&&!shown) html+=`<div class="hero"><div style="flex:1"><h2>No connections match “${esc(q)}”</h2><p>Filter checks name, host, database and user.</p></div><button class="btn" data-act="clear" type="button">Clear filter</button></div>`;
+ html+='<div class="lanes">'+['local','dev','stg','prd'].map((k,i)=>{const e=ENV[k],cs=inLane(k),all=items.filter(c=>c.env===k).length;
+  return `<section class="lane ${k}" role="group" aria-label="${e.name} lane, ${cs.length} connections" style="--c:${e.c}"><div class="lh"><div><div class="t"><span class="dot"></span>${e.label}</div><div class="d">${e.d}</div></div><span class="n">${cs.length}</span>${i<3?'<svg class="arrow" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="m5 3 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>':''}</div>
+  <div class="cards">${cs.map(cardHTML).join('')}${!all?`<button class="slot" type="button" data-act="new" data-env="${k}">+ Add a ${e.name.toLowerCase()} connection</button>`:(!cs.length?'<div class="mono" style="padding:4px">No matches here</div>':'')}</div></section>`}).join('')+'</div>';
+ const nn=inLane('none');
+ if(nn.length) html+=`<section class="none" role="group" aria-label="No environment, ${nn.length} connections"><div class="lbl">NO ENVIRONMENT</div><div class="cards">${nn.map(cardHTML).join('')}</div></section>`;
+ B.innerHTML=html;
+ if(sel&&document.getElementById('o-'+sel))B.setAttribute('aria-activedescendant','o-'+sel);else B.removeAttribute('aria-activedescendant');
+ renderInsp();
+}
+function renderInsp(){
+ const I=$('#insp'),c=items.find(x=>x.id===sel);
+ if(!c||!match(c)){I.innerHTML='<span style="color:var(--muted)">Select a connection to see its details. Double-click to connect.</span>';$('#stripe').style.setProperty('--env','transparent');return}
+ const e=c.env?ENV[c.env]:null;$('#stripe').style.setProperty('--env',e?e.c:'transparent');
+ if(armedDel===c.id){I.innerHTML=`<div class="who" style="color:var(--prd)">Delete <b style="color:var(--text)">${esc(c.name)}</b>? Its Keychain password is removed too. Press <kbd>⌫</kbd> again to confirm.</div><button class="btn" data-act="undel" type="button">Cancel</button><button class="btn danger" data-act="del" type="button">Delete</button>`;return}
+ const busy=conn&&conn.status==='connecting';
+ I.innerHTML=`<div class="who">${e?`<span class="tag" style="--c:${e.c}"><span class="dot"></span>${e.label}</span>`:''}<b>${esc(c.name)}</b><div class="mono">postgres://${esc(c.user)}@${esc(c.host)}:${c.port}/${esc(c.db)}</div></div>
+ <div class="facts"><span>Password<b>In Keychain</b></span><span>Last used<b>${esc(c.last)}</b></span><span>Server<b>${esc(c.ver.replace('PostgreSQL ','PG '))}</b></span></div>
+ <button class="btn" type="button">Edit</button><button class="btn" data-act="arm" type="button" aria-label="Delete ${esc(c.name)}">Delete</button>
+ <button class="btn ${c.env==='prd'?'danger':'primary'}" data-act="go" type="button" ${busy?'disabled aria-disabled="true"':''} style="min-width:150px">${c.env==='prd'?'Connect to production':'Connect'} <kbd>↵</kbd></button>`;
+}
+function clearT(){timers.forEach(clearTimeout);timers=[]}
+function request(id){ // double-click / Enter
+ const c=items.find(x=>x.id===id);if(!c||(conn&&conn.status==='connecting'))return;sel=id;armedDel=null;
+ if(c.env==='prd'&&armedPrd!==id){armedPrd=id;clearTimeout(armT);armT=setTimeout(()=>{armedPrd=null;render()},4000);live(c.name+' is production. Press Enter again to connect.');render();return}
+ clearTimeout(armT);armedPrd=null;connect(c);
+}
+function connect(c){conn={id:c.id,step:0,status:'connecting'};live('Connecting to '+c.name);render();
+ for(let i=1;i<4;i++)timers.push(setTimeout(()=>{if(!conn||conn.status!=='connecting')return;if(c.fail&&i===2){conn.status='error';live('Could not connect to '+c.name+'. Timed out.');render();return}conn.step=i;render()},i*520));
+ if(!c.fail)timers.push(setTimeout(()=>{conn.status='ok';c.last='Just now';live('Connected to '+c.name);render();timers.push(setTimeout(()=>{conn=null;render()},1800))},2080));
+}
+function cancel(){if(conn&&conn.status==='connecting'){clearT();live('Connection cancelled');conn=null;render();return true}return false}
+function move(dx,dy){
+ const o=order();if(!o.length)return;let c=items.find(x=>x.id===sel);if(!c||!match(c)){sel=o[0].id;render();return}
+ if(dy){const i=o.indexOf(c);sel=o[Math.max(0,Math.min(o.length-1,i+dy))].id}
+ else{const L=laneOf(c),li=LANES.indexOf(L),idx=inLane(L).indexOf(c);let k=li;do{k+=dx}while(k>=0&&k<LANES.length&&!inLane(LANES[k]).length);if(k>=0&&k<LANES.length){const t=inLane(LANES[k]);sel=t[Math.min(idx,t.length-1)].id}}
+ armedPrd=null;armedDel=null;if(conn&&conn.status!=='connecting')conn=null;render();document.getElementById('o-'+sel)?.scrollIntoView({block:'nearest',inline:'nearest'});
+}
+function del(){const c=items.find(x=>x.id===armedDel);const o=order(),i=o.indexOf(c);items=items.filter(x=>x!==c);armedDel=null;live(c.name+' deleted');const n=order();sel=(n[Math.min(i,n.length-1)]||{}).id;render()}
+function act(a,el){
+ if(a==='go')request(sel);if(a==='retry'){conn=null;request(sel)}if(a==='cancel')cancel();
+ if(a==='arm'){armedDel=sel;render()}if(a==='undel'){armedDel=null;render()}if(a==='del')del();
+ if(a==='new')openNew(el&&el.dataset.env||'');if(a==='clear'){q='';$('#q').value='';render();$('#q').focus()}
+}
+// new connection sheet
+const dlg=$('#dlg'),nf=$('#nf');let opener=null;
+function openNew(env){if(conn&&conn.status==='connecting')return;opener=document.activeElement;presetEnv=env||'';nf.reset();$('#ferr').textContent='';
+ $('#envs').innerHTML=[['','None'],['local','Local'],['dev','Development'],['stg','Staging'],['prd','Production']].map(([k,l])=>`<button type="button" class="chip" role="radio" data-penv="${k}" aria-checked="${k===presetEnv}">${k?`<span class="dot" style="--c:${ENV[k].c}"></span>`:''}${l}</button>`).join('');
+ updLand();dlg.showModal();nf.host.focus()}
+function updLand(){const k=nf.querySelector('[aria-checked=true]').dataset.penv;$('#land').textContent=nf.save.checked?('Lands in '+(k?ENV[k].name:'No environment')+(k==='prd'?' — two-step connect':'')):'Not saved: one-off session';}
+$('#envs').addEventListener('click',e=>{const b=e.target.closest('[data-penv]');if(b){nf.querySelectorAll('[data-penv]').forEach(x=>x.setAttribute('aria-checked',x===b));updLand()}});
+nf.save.addEventListener('change',updLand);
+$('#dCancel').addEventListener('click',()=>dlg.close());
+dlg.addEventListener('close',()=>{opener&&opener.focus&&opener.focus()});
+nf.addEventListener('submit',e=>{e.preventDefault();if(!nf.host.value.trim()){$('#ferr').textContent='Host is required.';nf.host.focus();return}
+ const env=nf.querySelector('[aria-checked=true]').dataset.penv||null,c={id:'n'+Date.now(),name:nf.name.value.trim()||nf.host.value.trim(),host:nf.host.value.trim(),port:+nf.port.value||5432,user:nf.user.value.trim()||'postgres',db:nf.db.value.trim()||'postgres',env,last:'Just now',ver:'PostgreSQL 16.3'};
+ items.push(c);sel=c.id;dlg.close();$('#board').focus();connect(c)});
+// events
+$('#q').addEventListener('input',e=>{q=e.target.value;armedPrd=armedDel=null;const o=order();if(o.length&&!o.some(c=>c.id===sel))sel=o[0].id;render()});
+$('#clr').addEventListener('click',()=>act('clear'));
+$('#board').addEventListener('click',e=>{const a=e.target.closest('[data-act]');if(a)return act(a.dataset.act,a);const c=e.target.closest('.card');if(c&&c.dataset.id!==sel){sel=c.dataset.id;armedPrd=null;armedDel=null;if(conn&&conn.status!=='connecting')conn=null;render()}});
+$('#board').addEventListener('dblclick',e=>{const c=e.target.closest('.card');if(c&&!e.target.closest('button'))request(c.dataset.id)});
+$('#insp').addEventListener('click',e=>{const a=e.target.closest('[data-act]');if(a)act(a.dataset.act,a)});
+$('#newBtn').addEventListener('click',()=>openNew(''));
+document.addEventListener('keydown',e=>{
+ if(dlg.open)return;
+ if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='n'){e.preventDefault();openNew('');return}
+ if(e.key==='Escape'){if(cancel())return;if(armedPrd||armedDel){armedPrd=armedDel=null;render();return}if(q)act('clear');return}
+ const inQ=e.target.id==='q';
+ if(e.key==='ArrowDown'){e.preventDefault();move(0,1)}else if(e.key==='ArrowUp'){e.preventDefault();move(0,-1)}
+ else if(!inQ&&e.key==='ArrowRight'){e.preventDefault();move(1,0)}else if(!inQ&&e.key==='ArrowLeft'){e.preventDefault();move(-1,0)}
+ else if(e.key==='Enter'&&e.target.tagName!=='BUTTON'){e.preventDefault();if(!armedDel)request(sel)}
+ else if(e.key==='Backspace'&&(!inQ||!q)&&sel&&!(conn&&conn.status==='connecting')){e.preventDefault();armedDel===sel?del():(armedDel=sel,armedPrd=null,render())}
+});
+$('#theme').addEventListener('click',e=>{const d=document.documentElement,l=d.dataset.theme==='dark';d.dataset.theme=l?'light':'dark';e.currentTarget.setAttribute('aria-label','Switch to '+(l?'dark':'light')+' theme')});
+$('#mockEmpty').addEventListener('click',e=>{const on=e.currentTarget.getAttribute('aria-pressed')!=='true';e.currentTarget.setAttribute('aria-pressed',on);clearT();conn=armedPrd=armedDel=null;items=on?[]:SEED.map(x=>({...x}));sel=items[0]?.id;render()});
+render();$('#board').focus();
+</script>
+</body>
+</html>

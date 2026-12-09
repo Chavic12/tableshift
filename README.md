@@ -44,6 +44,7 @@ saved in one transaction.
 - Export tables, selections or query results as CSV or typed JSON.
 
 **Connections**
+- A connection launcher to start: search saved connections by name, host, database or user, filter by environment, preview the selected one, then double-click, ↵ or ⌘1–9 to connect. ⌘N opens the connection form.
 - Saved connections; passwords stay in the macOS Keychain.
 - Switch connections from the title bar without disconnecting.
 - A color per environment (local, development, staging, production), so production is hard to mistake.
@@ -70,6 +71,9 @@ Press **⌘/** in the app to see all of them. The most used:
 
 | Keys | Action |
 |---|---|
+| ↵ / double-click, ⌘1–9 | Start screen: connect to the selected / Nth connection |
+| ⌘N | Start screen: new connection |
+| ⌫, then ↵ | Start screen: delete the selected connection and its Keychain password (esc cancels) |
 | ⌘P | Open a table by name |
 | ⌘T / ⌘W | New query tab / close tab |
 | ⌘↵ / ⌘⇧↵ | Run the statement under the cursor / run all |
@@ -112,11 +116,11 @@ The code is split so that everything that can be tested without a window lives i
 
 | Path | What it holds |
 |---|---|
-| `src/lib.rs` and its modules | Pure logic, no UI: SQL splitting and formatting, autocompletion, CSV import, CSV and JSON export, EXPLAIN parsing, row selection, table search, undo history, saved state |
+| `src/lib.rs` and its modules | Pure logic, no UI: SQL splitting and formatting, autocompletion, CSV import, CSV and JSON export, EXPLAIN parsing, row selection, table and connection search, undo history, saved state |
 | `src/db/` | PostgreSQL access: reading pages, applying edits, structure, COPY import, exports |
 | `src/main.rs` | The app window, title bar, sidebar, tabs and the shortcuts sheet |
 | `src/tab_view.rs`, `src/rows_table.rs` | A tab: SQL editor, grid, toolbar, structure view, import panel |
-| `src/connect_form.rs` | The start screen and saved connections |
+| `src/connect_form.rs` | The start screen: connection launcher, connection form and saved connections |
 | `tests/` | Integration tests, one file per feature |
 
 ## Contributing
