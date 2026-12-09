@@ -258,13 +258,12 @@ impl ConnectForm {
             .border_color(gpui_kit::transparent_black());
 
         if self.armed.as_deref() == Some(saved.id.as_str()) {
-            let confirm = id.clone();
             return row
                 .bg(theme.danger.opacity(0.08))
                 .border_color(theme.danger.opacity(0.5))
                 .child(div().flex_1().min_w_0().text_xs().child(format!(
                     "Delete \u{201c}{}\u{201d}? Its Keychain password is removed too. \
-                             Press ⌫ again to confirm.",
+                             Press ↵ to confirm, esc to cancel.",
                     saved.name
                 )))
                 .child(
@@ -272,9 +271,10 @@ impl ConnectForm {
                         .danger()
                         .xsmall()
                         .label("Delete")
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                        .on_click(cx.listener(|this, _, window, cx| {
                             cx.stop_propagation();
-                            this.press_delete(confirm.clone(), cx);
+                            this.confirm_delete(cx);
+                            this.focus_current(window, cx);
                         })),
                 )
                 .child(
@@ -430,7 +430,7 @@ impl ConnectForm {
             .child(hint(&["↵"], "or double-click Connect", cx))
             .child(hint(&["⌘1–9"], "Quick connect", cx))
             .child(hint(&["⌘N"], "New", cx))
-            .child(hint(&["⌫"], "Delete", cx))
+            .child(hint(&["⌫"], "Delete (↵ to confirm, esc to cancel)", cx))
             .child(hint(&["esc"], "Clear / back", cx))
     }
 }
@@ -456,6 +456,11 @@ impl Render for ConnectForm {
             )
             .on_action(cx.listener(|this, _: &ConnectSelected, _, cx| this.connect_selected(cx)))
             .on_action(cx.listener(|this, _: &DeleteSelected, _, cx| this.delete_selected(cx)))
+            .capture_key_up(
+                cx.listener(|this, event: &KeyUpEvent, _, _| {
+                    this.key_released(&event.keystroke.key)
+                }),
+            )
             .on_action(
                 cx.listener(|this, _: &DismissLauncher, window, cx| this.dismiss(window, cx)),
             )

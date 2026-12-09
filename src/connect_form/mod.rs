@@ -56,6 +56,7 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("down", SelectNextConnection, search),
         KeyBinding::new("enter", ConnectSelected, search),
         // Only on an empty search; otherwise it edits the text (see `delete_selected`).
+        // It only asks: ↵ confirms (see `connect_selected`).
         KeyBinding::new("backspace", DeleteSelected, search),
         KeyBinding::new("escape", DismissLauncher, search),
         KeyBinding::new("escape", DismissLauncher, Some("LauncherForm > Input")),
@@ -84,6 +85,15 @@ pub type ConnectTask = tokio::task::JoinHandle<Result<PgPool, sqlx::Error>>;
 /// Starts connecting to a saved connection (the app uses [`start_saved`]).
 type StartSaved =
     Rc<dyn Fn(&SavedConnection, &App) -> Result<(ConnectionSettings, ConnectTask), String>>;
+
+/// Removes a saved connection by id (the app uses [`remove_saved`]).
+type RemoveSaved = Rc<dyn Fn(&str, &App) -> Result<(), String>>;
+
+/// Remove a saved connection: its Keychain password first, then the entry (S48).
+fn remove_saved(id: &str, cx: &App) -> Result<(), String> {
+    let store = app_store::get(cx).ok_or_else(|| "No config directory".to_string())?;
+    store.delete_connection(id)
+}
 
 /// Start opening `saved` with its password from the Keychain. Shared by the launcher
 /// and the title-bar switcher.
@@ -162,10 +172,14 @@ pub struct ConnectForm {
     row_error: Option<RowError>,
     /// The config could not be read: shown instead of the list being silently empty.
     load_error: Option<String>,
-    /// A connection whose delete was asked once; a second press deletes it.
+    /// A connection whose delete was asked; ↵ or the inline Delete button confirms.
     armed: Option<String>,
+    /// ⌫ went down and has not been released yet: further ⌫ actions are key repeat
+    /// (GPUI does not tell actions whether their keystroke is held).
+    backspace_down: bool,
     list_scroll: ScrollHandle,
     start: StartSaved,
+    remove: RemoveSaved,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -243,8 +257,10 @@ impl ConnectForm {
             row_error: None,
             load_error: None,
             armed: None,
+            backspace_down: false,
             list_scroll: ScrollHandle::new(),
             start,
+            remove: Rc::new(remove_saved),
             _subscriptions: subscriptions,
         }
     }
@@ -408,9 +424,14 @@ impl ConnectForm {
         .detach();
     }
 
-    /// ↵ in the search field. Ignored while the form is open, so its values are kept.
+    /// ↵ in the search field: confirms an asked delete, otherwise connects. Ignored
+    /// while the form is open, so its values are kept.
     fn connect_selected(&mut self, cx: &mut Context<Self>) {
-        if self.armed.is_some() || self.pane == Pane::Form {
+        if self.pane == Pane::Form {
+            return;
+        }
+        if self.armed.is_some() {
+            self.confirm_delete(cx);
             return;
         }
         if let Some(id) = self.selected_connection(cx).map(|saved| saved.id.clone()) {
@@ -429,7 +450,7 @@ impl ConnectForm {
         }
     }
 
-    /// ⌫ or the Delete button: the first press asks, the second deletes.
+    /// The preview's Delete button: the first click asks, the second deletes.
     fn press_delete(&mut self, id: String, cx: &mut Context<Self>) {
         if self.connecting == Some(Connecting::Saved(id.clone())) {
             return;
@@ -441,43 +462,73 @@ impl ConnectForm {
         cx.notify();
     }
 
+    /// ↵ or the inline Delete button: deletes the connection whose delete was asked.
+    fn confirm_delete(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.armed.clone() else {
+            return;
+        };
+        if self.connecting == Some(Connecting::Saved(id.clone())) {
+            return;
+        }
+        self.delete(id, cx);
+    }
+
     /// ⌫ in the search field: deletes text while there is some (or while the form is
-    /// open), otherwise the selected row.
+    /// open), otherwise asks to delete the selected row. It never confirms, and a
+    /// held ⌫ (key repeat, e.g. after clearing the search) does not ask.
     fn delete_selected(&mut self, cx: &mut Context<Self>) {
+        let repeat = std::mem::replace(&mut self.backspace_down, true);
         if self.pane == Pane::Form || !self.query(cx).is_empty() {
             cx.propagate();
             return;
         }
-        if let Some(id) = self.selected_connection(cx).map(|saved| saved.id.clone()) {
-            self.press_delete(id, cx);
+        if repeat {
+            return;
+        }
+        let Some(id) = self.selected_connection(cx).map(|saved| saved.id.clone()) else {
+            return;
+        };
+        if self.connecting == Some(Connecting::Saved(id.clone())) {
+            return;
+        }
+        self.armed = Some(id);
+        cx.notify();
+    }
+
+    /// A key-up: a released ⌫ lets the next one ask again.
+    fn key_released(&mut self, key: &str) {
+        if key == "backspace" {
+            self.backspace_down = false;
         }
     }
 
     /// Keychain first, then the entry (S48); a failure keeps the entry and says why.
     fn delete(&mut self, id: String, cx: &mut Context<Self>) {
         self.armed = None;
-        let Some(store) = app_store::get(cx) else {
-            return;
-        };
         let visible = self.visible(cx);
         let position = visible.iter().position(|&ix| self.saved[ix].id == id);
         let name = self
             .connection(&id)
             .map(|saved| saved.name)
             .unwrap_or_default();
-        if let Err(err) = store.delete_connection(&id) {
+        let removed = (self.remove)(&id, cx);
+        if let Err(err) = &removed {
             self.row_error = Some(RowError {
                 id: id.clone(),
                 title: format!("Couldn't delete {name}"),
-                message: err,
+                message: err.clone(),
             });
         }
         if self.editing.as_deref() == Some(id.as_str()) {
             self.editing = None;
         }
         self.reload_saved(cx);
-        // The row that takes the deleted one's place becomes selected.
-        if self.connection(&id).is_none() {
+        if removed.is_ok() {
+            // Also when the config could not be re-read: the entry is gone.
+            self.saved.retain(|saved| saved.id != id);
+        }
+        // When the deleted row was selected, the row taking its place becomes selected.
+        if self.selected.as_deref() == Some(id.as_str()) && self.connection(&id).is_none() {
             let visible = self.visible(cx);
             self.selected = position
                 .and_then(|position| visible.get(position.min(visible.len().saturating_sub(1))))

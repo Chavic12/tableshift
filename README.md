@@ -73,6 +73,7 @@ Press **⌘/** in the app to see all of them. The most used:
 |---|---|
 | ↵ / double-click, ⌘1–9 | Start screen: connect to the selected / Nth connection |
 | ⌘N | Start screen: new connection |
+| ⌫, then ↵ | Start screen: delete the selected connection and its Keychain password (esc cancels) |
 | ⌘P | Open a table by name |
 | ⌘T / ⌘W | New query tab / close tab |
 | ⌘↵ / ⌘⇧↵ | Run the statement under the cursor / run all |

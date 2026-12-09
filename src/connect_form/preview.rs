@@ -169,7 +169,7 @@ impl ConnectForm {
                             button.label("Delete")
                         }
                     })
-                    .tooltip("Delete (⌫), then confirm")
+                    .tooltip("Delete (⌫), then ↵ to confirm, esc to cancel")
                     .disabled(connecting)
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.press_delete(delete_id.clone(), cx)),

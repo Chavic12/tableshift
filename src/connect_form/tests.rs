@@ -2,13 +2,13 @@ use std::cell::RefCell;
 
 use std::rc::Rc;
 
-use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
 use gpui_kit::{AnyWindowHandle, App, AppContext as _, Entity, TestAppContext, Window};
 use tableshift::db::connection::ConnectionSettings;
 use tableshift::store::{Environment, SavedConnection};
 
 // Not `super::*`: it would bring GPUI's `test` macro over the built-in one.
-use super::{ConnectForm, Connecting, StartSaved, key_bindings};
+use super::{ConnectForm, Connecting, RemoveSaved, StartSaved, key_bindings};
 use crate::runtime::db_runtime;
 
 fn saved(name: &str, environment: Option<Environment>) -> SavedConnection {
@@ -28,6 +28,8 @@ struct Launcher {
     window: AnyWindowHandle,
     /// Names of the saved connections a connect was started for.
     requests: Rc<RefCell<Vec<String>>>,
+    /// Ids of the saved connections a delete was requested for.
+    deletes: Rc<RefCell<Vec<String>>>,
 }
 
 impl Launcher {
@@ -42,6 +44,14 @@ impl Launcher {
 
     fn requests(&self) -> Vec<String> {
         self.requests.borrow().clone()
+    }
+
+    fn deletes(&self) -> Vec<String> {
+        self.deletes.borrow().clone()
+    }
+
+    fn armed(&self, cx: &mut TestAppContext) -> Option<String> {
+        self.read(cx, |form, _| form.armed.clone())
     }
 }
 
@@ -63,6 +73,12 @@ fn open(cx: &mut TestAppContext, connections: Vec<SavedConnection>, pending: boo
             Err("server refused the test".into())
         }
     });
+    let deletes = Rc::new(RefCell::new(Vec::new()));
+    let removed = deletes.clone();
+    let remove: RemoveSaved = Rc::new(move |id, _| {
+        removed.borrow_mut().push(id.to_string());
+        Ok(())
+    });
     let initial = ConnectionSettings {
         host: "prefilled.example".into(),
         port: "6543".into(),
@@ -74,6 +90,7 @@ fn open(cx: &mut TestAppContext, connections: Vec<SavedConnection>, pending: boo
     let window = cx.add_window(|window, cx| {
         let view = cx.new(|cx| {
             let mut this = ConnectForm::build(&initial, start, window, cx);
+            this.remove = remove;
             this.saved = connections;
             this.form_when_empty();
             this.focus_current(window, cx);
@@ -86,6 +103,7 @@ fn open(cx: &mut TestAppContext, connections: Vec<SavedConnection>, pending: boo
         form: form.unwrap(),
         window: window.into(),
         requests,
+        deletes,
     };
     launcher.ui(cx, |window, cx| window.render_frame(cx));
     launcher
@@ -187,15 +205,13 @@ async fn the_environment_chip_filters_the_list(cx: &mut TestAppContext) {
 async fn backspace_asks_before_deleting_and_escape_cancels(cx: &mut TestAppContext) {
     let launcher = open(cx, three(), false);
     launcher.ui(cx, |window, cx| window.press("backspace", cx));
-    let armed = launcher.read(cx, |form, _| form.armed.clone());
-    assert_eq!(armed.as_deref(), Some("id-Local dev"));
-    // Enter does not connect while the delete question is open.
-    launcher.ui(cx, |window, cx| window.press("enter", cx));
-    assert!(launcher.requests().is_empty());
+    assert_eq!(launcher.armed(cx).as_deref(), Some("id-Local dev"));
     launcher.ui(cx, |window, cx| window.press("escape", cx));
     let (armed, count) = launcher.read(cx, |form, _| (form.armed.clone(), form.saved.len()));
     assert_eq!(armed, None);
     assert_eq!(count, 3);
+    assert!(launcher.deletes().is_empty());
+    assert!(launcher.requests().is_empty());
 
     // With text in the search, ⌫ edits the text instead.
     launcher.ui(cx, |window, cx| {
@@ -348,23 +364,130 @@ async fn after_a_button_click_the_keyboard_still_drives_the_launcher(cx: &mut Te
 }
 
 #[gpui_kit::test]
-async fn a_clicked_delete_is_not_confirmed_by_enter_but_by_backspace(cx: &mut TestAppContext) {
+async fn repeated_backspace_keeps_the_question_open_and_deletes_nothing(cx: &mut TestAppContext) {
+    let l = open(cx, three(), false);
+    l.ui(cx, |w, cx| {
+        for _ in 0..3 {
+            w.press("backspace", cx);
+        }
+    });
+    assert_eq!(l.armed(cx).as_deref(), Some("id-Local dev"));
+    assert!(l.deletes().is_empty());
+    assert_eq!(l.read(cx, |f, _| f.saved.len()), 3);
+}
+
+#[gpui_kit::test]
+async fn backspace_then_enter_deletes_the_selected_connection(cx: &mut TestAppContext) {
+    let l = open(cx, three(), false);
+    l.ui(cx, |w, cx| {
+        w.press("down", cx);
+        w.press("backspace", cx);
+        w.press("enter", cx);
+    });
+    assert_eq!(l.deletes(), ["id-Shop · Production"]);
+    assert!(
+        l.requests().is_empty(),
+        "enter confirms, it does not connect"
+    );
+    let (armed, names, selected) = l.read(cx, |f, _| {
+        let names: Vec<String> = f.saved.iter().map(|s| s.name.clone()).collect();
+        (f.armed.clone(), names, f.selected.clone())
+    });
+    assert_eq!(armed, None);
+    assert_eq!(names, ["Local dev", "Shop · Staging"]);
+    // The row that takes the deleted one's place becomes selected.
+    assert_eq!(selected.as_deref(), Some("id-Shop · Staging"));
+}
+
+#[gpui_kit::test]
+async fn backspace_then_escape_cancels_the_delete(cx: &mut TestAppContext) {
+    let l = open(cx, three(), false);
+    l.ui(cx, |w, cx| {
+        w.press("backspace", cx);
+        w.press("escape", cx);
+    });
+    assert_eq!(l.armed(cx), None);
+    // Enter now connects again instead of confirming.
+    l.ui(cx, |w, cx| w.press("enter", cx));
+    assert!(l.deletes().is_empty());
+    assert_eq!(l.requests(), ["Local dev"]);
+}
+
+#[gpui_kit::test]
+async fn holding_backspace_to_clear_the_search_arms_no_delete(cx: &mut TestAppContext) {
+    let l = open(cx, three(), false);
+    l.ui(cx, |w, cx| {
+        w.input("lo", cx);
+        // One physical press held down: auto-repeat key-downs, no key-up between.
+        w.key_down("backspace", false, cx);
+        for _ in 0..4 {
+            w.key_down("backspace", true, cx);
+        }
+    });
+    let query = l.read(cx, |f, cx| f.query(cx));
+    assert_eq!(query, "");
+    assert_eq!(l.armed(cx), None, "the held key must not arm a delete");
+    // The enter that follows connects; it does not delete.
+    l.ui(cx, |w, cx| {
+        w.key_up("backspace", cx);
+        w.press("enter", cx);
+    });
+    assert!(l.deletes().is_empty());
+    assert_eq!(l.requests(), ["Local dev"]);
+    // A fresh press after the release asks again.
+    l.ui(cx, |w, cx| w.press("backspace", cx));
+    assert_eq!(l.armed(cx).as_deref(), Some("id-Local dev"));
+}
+
+#[gpui_kit::test]
+async fn a_held_backspace_on_an_empty_search_arms_once_and_never_deletes(cx: &mut TestAppContext) {
+    let l = open(cx, three(), false);
+    l.ui(cx, |w, cx| {
+        w.key_down("backspace", false, cx);
+        for _ in 0..4 {
+            w.key_down("backspace", true, cx);
+        }
+    });
+    assert_eq!(l.armed(cx).as_deref(), Some("id-Local dev"));
+    assert!(l.deletes().is_empty());
+}
+
+#[gpui_kit::test]
+async fn a_clicked_delete_is_confirmed_by_enter_not_by_backspace(cx: &mut TestAppContext) {
     let l = open(cx, three(), false);
     l.ui(cx, |w, cx| w.click("preview-delete", cx));
-    assert_eq!(
-        l.read(cx, |f, _| f.armed.clone()).as_deref(),
-        Some("id-Local dev")
-    );
-    l.ui(cx, |w, cx| w.press("enter", cx));
-    assert_eq!(
-        l.read(cx, |f, _| f.armed.clone()).as_deref(),
-        Some("id-Local dev"),
-        "enter must not confirm"
-    );
-    assert!(l.requests().is_empty());
-    // The second ⌫ reaches DeleteSelected (no store in tests: delete() clears `armed`).
+    assert_eq!(l.armed(cx).as_deref(), Some("id-Local dev"));
     l.ui(cx, |w, cx| w.press("backspace", cx));
-    assert_eq!(l.read(cx, |f, _| f.armed.clone()), None);
+    assert_eq!(l.armed(cx).as_deref(), Some("id-Local dev"));
+    assert!(l.deletes().is_empty(), "backspace must not confirm");
+    l.ui(cx, |w, cx| w.press("enter", cx));
+    assert_eq!(l.deletes(), ["id-Local dev"]);
+    assert!(l.requests().is_empty());
+}
+
+#[gpui_kit::test]
+async fn the_inline_buttons_confirm_or_cancel_the_delete(cx: &mut TestAppContext) {
+    let l = open(cx, three(), false);
+    l.ui(cx, |w, cx| w.press("backspace", cx));
+    l.ui(cx, |w, cx| w.click("cancel-delete", cx));
+    assert_eq!(l.armed(cx), None);
+    assert!(l.deletes().is_empty());
+    l.ui(cx, |w, cx| w.press("backspace", cx));
+    l.ui(cx, |w, cx| w.click("confirm-delete", cx));
+    assert_eq!(l.deletes(), ["id-Local dev"]);
+    assert_eq!(l.armed(cx), None);
+}
+
+#[gpui_kit::test]
+async fn deleting_another_connection_keeps_the_selection(cx: &mut TestAppContext) {
+    let l = open(cx, three(), false);
+    l.ui(cx, |w, cx| w.click(("launcher-row", 2usize), cx));
+    // A delete asked for a row other than the selected one.
+    l.form
+        .update(cx, |f, _| f.armed = Some("id-Local dev".into()));
+    l.ui(cx, |w, cx| w.press("enter", cx));
+    assert_eq!(l.deletes(), ["id-Local dev"]);
+    assert_eq!(selected(&l, cx).as_deref(), Some("id-Shop · Staging"));
 }
 
 #[gpui_kit::test]
