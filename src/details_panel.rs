@@ -493,7 +493,7 @@ impl Render for DetailsPanel {
 #[cfg(test)]
 mod tests {
     use super::{DetailsPanel, FieldInput};
-    use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+    use gpui_kit::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
 
     fn placeholder(p: &Entity<DetailsPanel>, col: usize, cx: &mut VisualTestContext) -> String {
         cx.update(|_, cx| {
@@ -590,5 +590,69 @@ mod tests {
         assert_eq!(placeholder(&panel, 1, cx), "NULL", "EMPTY → NULL");
         set(Some(""), cx);
         assert_eq!(placeholder(&panel, 1, cx), "EMPTY", "NULL → EMPTY");
+    }
+
+    /// S59: a focused Details field keeps its input, focus and the text being typed
+    /// while the grid changes its label (DEFAULT → NULL → DEFAULT) or another cell.
+    #[gpui_kit::test]
+    async fn details_field_keeps_focus_and_typed_text_on_relabel(cx: &mut TestAppContext) {
+        let (table, cx) = crate::rows_table::tests::editable_table(cx);
+        let panel = cx.update(|w, cx| cx.new(|cx| DetailsPanel::new(table.clone(), w, cx)));
+        cx.update(|_, cx| table.update(cx, |s, cx| assert!(s.delegate_mut().add_row(cx))));
+        cx.update(|w, cx| panel.update(cx, |p, cx| p.show_row(1, w, cx)));
+        let input = cx.update(|_, cx| match &p_field(&panel, 1, cx).input {
+            FieldInput::Line(i) => i.clone(),
+            FieldInput::Block(_) => unreachable!(),
+        });
+        cx.update(|w, cx| input.read(cx).focus_handle(cx).focus(w, cx));
+        cx.run_until_parked();
+        let check = |label: &str, text: &str, cx: &mut VisualTestContext| {
+            cx.update(|w, cx| {
+                let FieldInput::Line(now) = &p_field(&panel, 1, cx).input else {
+                    unreachable!()
+                };
+                assert_eq!(now.entity_id(), input.entity_id(), "{label}: same input");
+                assert_eq!(now.read(cx).value().to_string(), text, "{label}: text kept");
+                assert!(
+                    now.read(cx).focus_handle(cx).is_focused(w),
+                    "{label}: still focused"
+                );
+            });
+        };
+        let grid = |null: bool, cell: (usize, usize), cx: &mut VisualTestContext| {
+            cx.update(|_, cx| {
+                table.update(cx, |s, cx| {
+                    if null {
+                        s.delegate_mut().set_null(Some(cell), cx)
+                    } else {
+                        s.delegate_mut().set_default(Some(cell), cx)
+                    }
+                })
+            });
+            cx.run_until_parked();
+        };
+
+        // Focused but nothing typed yet: the label is updated in place.
+        assert_eq!(placeholder(&panel, 1, cx), "DEFAULT");
+        grid(true, (1, 1), cx);
+        assert_eq!(placeholder(&panel, 1, cx), "NULL");
+        check("DEFAULT → NULL", "", cx);
+
+        // Typing (not committed), then the grid changes this cell and another one.
+        cx.update(|w, cx| input.update(cx, |s, cx| s.set_value("typing", w, cx)));
+        grid(false, (1, 1), cx);
+        check("NULL → DEFAULT", "typing", cx);
+        grid(true, (1, 0), cx);
+        check("other cell → NULL", "typing", cx);
+        grid(true, (1, 1), cx);
+        check("DEFAULT → NULL while typing", "typing", cx);
+    }
+
+    fn p_field<'a>(
+        p: &Entity<DetailsPanel>,
+        col: usize,
+        cx: &'a gpui_kit::App,
+    ) -> &'a super::Field {
+        p.read(cx).fields.iter().find(|f| f.col_ix == col).unwrap()
     }
 }

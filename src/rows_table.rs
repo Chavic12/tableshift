@@ -41,6 +41,19 @@ pub struct Reference {
     pub conditions: Vec<(String, String)>,
 }
 
+impl Reference {
+    /// Tooltip of the foreign-key arrow: "Open <table> where <column> = <value> and …".
+    fn tooltip(&self) -> String {
+        let conditions = self
+            .conditions
+            .iter()
+            .map(|(column, value)| format!("{column} = {value}"))
+            .collect::<Vec<_>>()
+            .join(" and ");
+        format!("Open {} where {conditions}", self.table.name)
+    }
+}
+
 /// Column names and rows as text, for exporting.
 pub type RowsSnapshot = (Vec<String>, Vec<Vec<Option<String>>>);
 
@@ -1521,15 +1534,8 @@ impl TableDelegate for RowsDelegate {
                 .child("DEFAULT"),
             Some(value) => match self.reference_at(row_ix, col_ix).filter(|_| !is_new) {
                 // A foreign key gets an arrow that opens the referenced row.
+                // The tooltip text is built only when the tooltip opens.
                 Some(reference) => {
-                    let conditions = reference
-                        .conditions
-                        .iter()
-                        .map(|(column, value)| format!("{column} = {value}"))
-                        .collect::<Vec<_>>()
-                        .join(" and ");
-                    let tooltip: SharedString =
-                        format!("Open {} where {conditions}", reference.table.name).into();
                     let muted = cx.theme().muted_foreground;
                     let hover = cx.theme().primary;
                     h_flex()
@@ -1545,7 +1551,7 @@ impl TableDelegate for RowsDelegate {
                                 .text_color(muted)
                                 .hover(move |el| el.text_color(hover))
                                 .tooltip(move |window, cx| {
-                                    Tooltip::new(tooltip.clone()).build(window, cx)
+                                    Tooltip::new(reference.tooltip()).build(window, cx)
                                 })
                                 .on_click(cx.listener(move |state, _, _, cx| {
                                     cx.stop_propagation();
@@ -1682,6 +1688,29 @@ pub(crate) mod tests {
                 .changes
                 .inserts
         })
+    }
+
+    /// S61: the foreign-key arrow's tooltip text, built when the tooltip opens.
+    #[test]
+    fn reference_tooltip_lists_every_condition() {
+        let reference = |conditions: &[(&str, &str)]| super::Reference {
+            table: tableshift::db::TableRef {
+                schema: "public".into(),
+                name: "users".into(),
+            },
+            conditions: conditions
+                .iter()
+                .map(|(c, v)| (c.to_string(), v.to_string()))
+                .collect(),
+        };
+        assert_eq!(
+            reference(&[("id", "7")]).tooltip(),
+            "Open users where id = 7"
+        );
+        assert_eq!(
+            reference(&[("org", "1"), ("id", "7")]).tooltip(),
+            "Open users where org = 1 and id = 7"
+        );
     }
 
     /// S53: a new row's cell typed with Enter, then put back with Set DEFAULT, is left
