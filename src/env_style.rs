@@ -15,6 +15,16 @@ pub fn color(environment: Environment, cx: &App) -> Hsla {
     }
 }
 
+/// Two or three letters for the launcher's row tile, e.g. "PRD".
+pub fn short_label(environment: Environment) -> &'static str {
+    match environment {
+        Environment::Local => "LO",
+        Environment::Development => "DEV",
+        Environment::Staging => "STG",
+        Environment::Production => "PRD",
+    }
+}
+
 /// A small tinted tag, e.g. "PRODUCTION".
 pub fn tag(environment: Environment, cx: &App) -> Div {
     let color = color(environment, cx);
