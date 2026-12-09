@@ -314,3 +314,36 @@ async fn every_key_column_of_a_row_can_change_together() {
         ]
     );
 }
+
+#[tokio::test]
+async fn too_long_value_in_a_domain_over_a_domain_is_an_error_not_a_truncation() {
+    let mut conn = PgConnection::connect(&database_url()).await.unwrap();
+    let mut tx = conn.begin().await.unwrap();
+    setup(&mut tx).await;
+    for sql in [
+        "CREATE DOMAIN tableshift_test.d3 AS varchar(3)",
+        "CREATE DOMAIN tableshift_test.dd3 AS tableshift_test.d3",
+        "CREATE TABLE tableshift_test.deep (id int PRIMARY KEY, code tableshift_test.dd3)",
+        "INSERT INTO tableshift_test.deep VALUES (1, 'abc')",
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+
+    let err = apply_edits(
+        &mut tx,
+        &table("deep"),
+        &[edit(&["1"], "code", Some("abcdef"))],
+    )
+    .await
+    .unwrap_err();
+    assert!(err.to_string().contains("too long"), "{err}");
+
+    let code: (String,) = sqlx::query_as("SELECT code FROM tableshift_test.deep")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(code, ("abc".into(),));
+}
