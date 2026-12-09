@@ -29,8 +29,8 @@ struct Field {
     /// Text the input was filled with, to tell real edits from untouched fields.
     shown: String,
     was_null: bool,
-    /// An unset field of a new row: shows "DEFAULT", like the grid.
-    takes_default: bool,
+    /// Muted text shown when the input is empty: "DEFAULT", "NULL" or "EMPTY", like the grid.
+    placeholder: &'static str,
     json: bool,
     input: FieldInput,
     error: Option<String>,
@@ -125,7 +125,7 @@ impl DetailsPanel {
         let name = delegate.column_names().get(col_ix)?.clone();
         let data_type = delegate.column_type(col_ix).map(str::to_string);
         let read_only = delegate.edit_blocker(row_ix).is_some();
-        let takes_default = delegate.takes_default(row_ix, col_ix);
+        let placeholder = Self::placeholder_for(delegate, row_ix, col_ix, value.as_deref());
         let shown = field_display(value.as_deref());
 
         let (input, subscription) = if shown.multiline {
@@ -154,12 +154,6 @@ impl DetailsPanel {
             (FieldInput::Block(editor), subscription)
         } else {
             let text = shown.text.clone();
-            // The placeholder is muted, as "DEFAULT" is in the grid.
-            let placeholder = if takes_default {
-                "DEFAULT"
-            } else {
-                shown.placeholder
-            };
             let input = cx.new(|cx| {
                 InputState::new(window, cx)
                     .placeholder(placeholder)
@@ -179,12 +173,26 @@ impl DetailsPanel {
             data_type,
             shown: shown.text,
             was_null: value.is_none(),
-            takes_default,
+            placeholder,
             json: shown.json,
             input,
             error: None,
             _subscription: subscription,
         })
+    }
+
+    /// What an empty field shows: an unset cell of a new row takes its DEFAULT.
+    fn placeholder_for(
+        delegate: &RowsDelegate,
+        row_ix: usize,
+        col_ix: usize,
+        value: Option<&str>,
+    ) -> &'static str {
+        if delegate.takes_default(row_ix, col_ix) {
+            "DEFAULT"
+        } else {
+            field_display(value).placeholder
+        }
     }
 
     fn input_text(input: &FieldInput, cx: &App) -> String {
@@ -235,9 +243,9 @@ impl DetailsPanel {
             .expect("field exists");
         match result {
             Ok(()) => {
+                // Same text, so sync does not rebuild (and unfocus) the field; it only
+                // updates the placeholder (DEFAULT → NULL when a set field is cleared).
                 field.shown = text;
-                // The value is now set, so sync does not rebuild (and unfocus) the field.
-                field.takes_default = false;
                 field.error = None;
             }
             Err(err) => field.error = Some(err),
@@ -256,20 +264,37 @@ impl DetailsPanel {
             cx.notify();
             return;
         }
-        let stale: Vec<usize> = self
-            .fields
-            .iter()
-            .filter(|f| {
-                let Some(value) = delegate.cell_value(row_ix, f.col_ix) else {
-                    return false;
-                };
-                let untouched = Self::input_text(&f.input, cx) == f.shown;
-                // NULL and DEFAULT both show empty text: compare the DEFAULT state too.
-                let default_changed = delegate.takes_default(row_ix, f.col_ix) != f.takes_default;
-                untouched && (field_display(value.as_deref()).text != f.shown || default_changed)
-            })
-            .map(|f| f.col_ix)
-            .collect();
+        // DEFAULT, NULL and EMPTY all show empty text, so compare the placeholder too.
+        let mut stale = Vec::new();
+        let mut relabel = Vec::new();
+        for f in &self.fields {
+            let Some(value) = delegate.cell_value(row_ix, f.col_ix) else {
+                continue;
+            };
+            if Self::input_text(&f.input, cx) != f.shown {
+                continue; // The user is editing it.
+            }
+            if field_display(value.as_deref()).text != f.shown {
+                stale.push(f.col_ix);
+            } else {
+                let placeholder =
+                    Self::placeholder_for(delegate, row_ix, f.col_ix, value.as_deref());
+                if placeholder != f.placeholder {
+                    relabel.push((f.col_ix, placeholder));
+                }
+            }
+        }
+        // Only the placeholder changed: update it in place, keeping focus.
+        for (col_ix, placeholder) in relabel {
+            if let Some(field) = self.fields.iter_mut().find(|f| f.col_ix == col_ix) {
+                field.placeholder = placeholder;
+                if let FieldInput::Line(input) = &field.input {
+                    input.update(cx, |input, cx| {
+                        input.set_placeholder(placeholder, window, cx)
+                    });
+                }
+            }
+        }
         for col_ix in stale {
             if let Some(new_field) = self.make_field(row_ix, col_ix, window, cx)
                 && let Some(slot) = self.fields.iter_mut().find(|f| f.col_ix == col_ix)
@@ -462,5 +487,108 @@ impl Render for DetailsPanel {
                     .p_3()
                     .child(body),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DetailsPanel, FieldInput};
+    use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+
+    fn placeholder(p: &Entity<DetailsPanel>, col: usize, cx: &mut VisualTestContext) -> String {
+        cx.update(|_, cx| {
+            match &p
+                .read(cx)
+                .fields
+                .iter()
+                .find(|f| f.col_ix == col)
+                .unwrap()
+                .input
+            {
+                FieldInput::Line(i) => i.read(cx).presentation().placeholder().to_string(),
+                FieldInput::Block(_) => unreachable!(),
+            }
+        })
+    }
+
+    fn type_and_commit(
+        p: &Entity<DetailsPanel>,
+        col: usize,
+        text: &str,
+        cx: &mut VisualTestContext,
+    ) {
+        let text = text.to_string();
+        cx.update(|window, cx| {
+            let FieldInput::Line(input) = &p
+                .read(cx)
+                .fields
+                .iter()
+                .find(|f| f.col_ix == col)
+                .unwrap()
+                .input
+            else {
+                unreachable!()
+            };
+            let input = input.clone();
+            input.update(cx, |s, cx| s.set_value(text, window, cx));
+            p.update(cx, |p, cx| p.commit(col, cx));
+        });
+        cx.run_until_parked();
+    }
+
+    /// S54: DEFAULT until set; a field set to NULL shows NULL, also when cleared in Details.
+    #[gpui_kit::test]
+    async fn details_field_shows_default_then_null(cx: &mut TestAppContext) {
+        let (table, cx) = crate::rows_table::tests::editable_table(cx);
+        let panel = cx.update(|w, cx| cx.new(|cx| DetailsPanel::new(table.clone(), w, cx)));
+        cx.update(|_, cx| table.update(cx, |s, cx| assert!(s.delegate_mut().add_row(cx))));
+        cx.update(|w, cx| panel.update(cx, |p, cx| p.show_row(1, w, cx)));
+        assert_eq!(placeholder(&panel, 1, cx), "DEFAULT");
+        type_and_commit(&panel, 1, "", cx);
+        assert!(
+            cx.update(|_, cx| table.read(cx).delegate().takes_default(1, 1)),
+            "empty keeps DEFAULT"
+        );
+        type_and_commit(&panel, 1, "x", cx);
+        type_and_commit(&panel, 1, "", cx);
+        assert_eq!(
+            cx.update(|_, cx| table.read(cx).delegate().cell_value(1, 1)),
+            Some(None)
+        );
+        assert_eq!(
+            placeholder(&panel, 1, cx),
+            "NULL",
+            "a cleared field is a real NULL"
+        );
+        cx.update(|_, cx| table.update(cx, |s, cx| s.delegate_mut().set_default(Some((1, 1)), cx)));
+        cx.run_until_parked();
+        assert_eq!(placeholder(&panel, 1, cx), "DEFAULT");
+        cx.update(|_, cx| table.update(cx, |s, cx| s.delegate_mut().set_null(Some((1, 1)), cx)));
+        cx.run_until_parked();
+        assert_eq!(placeholder(&panel, 1, cx), "NULL");
+    }
+
+    /// A stored row switched between EMPTY and NULL from the grid updates its placeholder.
+    #[gpui_kit::test]
+    async fn details_field_follows_empty_and_null(cx: &mut TestAppContext) {
+        let (table, cx) = crate::rows_table::tests::editable_table(cx);
+        let panel = cx.update(|w, cx| cx.new(|cx| DetailsPanel::new(table.clone(), w, cx)));
+        cx.update(|w, cx| panel.update(cx, |p, cx| p.show_row(0, w, cx)));
+        let set = |value: Option<&str>, cx: &mut VisualTestContext| {
+            let value = value.map(str::to_string);
+            cx.update(|_, cx| {
+                table.update(cx, |s, cx| {
+                    s.delegate_mut().set_cell_value(0, 1, value, cx).unwrap()
+                })
+            });
+            cx.run_until_parked();
+        };
+        set(Some(""), cx);
+        assert_eq!(placeholder(&panel, 1, cx), "EMPTY");
+        cx.update(|_, cx| table.update(cx, |s, cx| s.delegate_mut().set_null(Some((0, 1)), cx)));
+        cx.run_until_parked();
+        assert_eq!(placeholder(&panel, 1, cx), "NULL", "EMPTY → NULL");
+        set(Some(""), cx);
+        assert_eq!(placeholder(&panel, 1, cx), "EMPTY", "NULL → EMPTY");
     }
 }

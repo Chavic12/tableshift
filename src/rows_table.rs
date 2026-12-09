@@ -1645,7 +1645,7 @@ impl TableDelegate for RowsDelegate {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::{EditTarget, RowsDelegate};
     use gpui_kit::component::table::TableState;
     use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
@@ -1653,7 +1653,7 @@ mod tests {
     use tableshift::db::postgres::RowInsert;
 
     /// A browsed table `id, name` keyed by `id`, with one stored row.
-    fn editable_table(
+    pub(crate) fn editable_table(
         cx: &mut TestAppContext,
     ) -> (Entity<TableState<RowsDelegate>>, &mut VisualTestContext) {
         cx.update(gpui_kit::init);
