@@ -29,6 +29,8 @@ struct Field {
     /// Text the input was filled with, to tell real edits from untouched fields.
     shown: String,
     was_null: bool,
+    /// An unset field of a new row: shows "DEFAULT", like the grid.
+    takes_default: bool,
     json: bool,
     input: FieldInput,
     error: Option<String>,
@@ -123,6 +125,7 @@ impl DetailsPanel {
         let name = delegate.column_names().get(col_ix)?.clone();
         let data_type = delegate.column_type(col_ix).map(str::to_string);
         let read_only = delegate.edit_blocker(row_ix).is_some();
+        let takes_default = delegate.takes_default(row_ix, col_ix);
         let shown = field_display(value.as_deref());
 
         let (input, subscription) = if shown.multiline {
@@ -151,7 +154,12 @@ impl DetailsPanel {
             (FieldInput::Block(editor), subscription)
         } else {
             let text = shown.text.clone();
-            let placeholder = shown.placeholder;
+            // The placeholder is muted, as "DEFAULT" is in the grid.
+            let placeholder = if takes_default {
+                "DEFAULT"
+            } else {
+                shown.placeholder
+            };
             let input = cx.new(|cx| {
                 InputState::new(window, cx)
                     .placeholder(placeholder)
@@ -171,6 +179,7 @@ impl DetailsPanel {
             data_type,
             shown: shown.text,
             was_null: value.is_none(),
+            takes_default,
             json: shown.json,
             input,
             error: None,
@@ -207,7 +216,8 @@ impl DetailsPanel {
         } else {
             text.clone()
         };
-        // Leaving a NULL field empty keeps it NULL.
+        // Leaving a NULL field empty keeps it NULL (and a DEFAULT field never gets here
+        // empty: its text starts empty, so an untouched empty field keeps DEFAULT).
         let value = if field.was_null && text.is_empty() {
             None
         } else {
@@ -226,6 +236,8 @@ impl DetailsPanel {
         match result {
             Ok(()) => {
                 field.shown = text;
+                // The value is now set, so sync does not rebuild (and unfocus) the field.
+                field.takes_default = false;
                 field.error = None;
             }
             Err(err) => field.error = Some(err),
@@ -252,7 +264,9 @@ impl DetailsPanel {
                     return false;
                 };
                 let untouched = Self::input_text(&f.input, cx) == f.shown;
-                untouched && field_display(value.as_deref()).text != f.shown
+                // NULL and DEFAULT both show empty text: compare the DEFAULT state too.
+                let default_changed = delegate.takes_default(row_ix, f.col_ix) != f.takes_default;
+                untouched && (field_display(value.as_deref()).text != f.shown || default_changed)
             })
             .map(|f| f.col_ix)
             .collect();

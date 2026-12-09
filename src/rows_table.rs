@@ -885,6 +885,11 @@ impl RowsDelegate {
             .then(|| self.current_value(row_ix, col_ix).map(|v| v.to_string()))
     }
 
+    /// Whether a cell is an unset cell of a new row, which takes its column DEFAULT.
+    pub fn takes_default(&self, row_ix: usize, col_ix: usize) -> bool {
+        self.is_new(row_ix) && !self.pending.contains_key(&(row_ix, col_ix))
+    }
+
     /// Why a cell in `row_ix` cannot be edited now, if it cannot.
     pub fn edit_blocker(&self, row_ix: usize) -> Option<String> {
         match &self.edit_target {
@@ -1101,9 +1106,8 @@ impl RowsDelegate {
             return;
         };
         let typed = active.input.read(cx).value().to_string();
-        let cell = (active.row_ix, active.col_ix);
         // A new row's untouched cell left empty keeps its DEFAULT.
-        if self.is_new(active.row_ix) && typed.is_empty() && !self.pending.contains_key(&cell) {
+        if typed.is_empty() && self.takes_default(active.row_ix, active.col_ix) {
             cx.notify();
             return;
         }
@@ -1510,8 +1514,9 @@ impl TableDelegate for RowsDelegate {
         }
         let is_new = self.is_new(row_ix);
         let edited = self.pending.contains_key(&(row_ix, col_ix));
+        let takes_default = self.takes_default(row_ix, col_ix);
         let cell = match self.current_value(row_ix, col_ix) {
-            _ if is_new && !edited => div()
+            _ if takes_default => div()
                 .text_color(cx.theme().muted_foreground)
                 .child("DEFAULT"),
             Some(value) => match self.reference_at(row_ix, col_ix).filter(|_| !is_new) {
@@ -1729,5 +1734,58 @@ mod tests {
                 values: vec![("name".into(), Some("typed".into()))],
             }]
         );
+    }
+
+    /// S54: the Details panel tells a new row's unset field (DEFAULT) from one set to NULL.
+    #[gpui_kit::test]
+    async fn new_row_field_reports_default_until_set_and_after_set_default(
+        cx: &mut TestAppContext,
+    ) {
+        let (table, cx) = editable_table(cx);
+        let (stored_row, new_row, name_col) = (0, 1, 1);
+        let field = |table: &Entity<TableState<RowsDelegate>>, cx: &mut VisualTestContext| {
+            cx.update(|_, cx| {
+                let delegate = table.read(cx).delegate();
+                (
+                    delegate.takes_default(new_row, name_col),
+                    delegate.cell_value(new_row, name_col),
+                )
+            })
+        };
+
+        cx.update(|_, cx| table.update(cx, |state, cx| assert!(state.delegate_mut().add_row(cx))));
+        assert_eq!(
+            field(&table, cx),
+            (true, Some(None)),
+            "unset field is DEFAULT"
+        );
+
+        // Set NULL: a real NULL, no longer DEFAULT.
+        cx.update(|_, cx| {
+            table.update(cx, |state, cx| {
+                state.delegate_mut().set_null(Some((new_row, name_col)), cx)
+            })
+        });
+        assert_eq!(field(&table, cx), (false, Some(None)), "field set to NULL");
+
+        // Set DEFAULT: DEFAULT again.
+        cx.update(|_, cx| {
+            table.update(cx, |state, cx| {
+                state
+                    .delegate_mut()
+                    .set_default(Some((new_row, name_col)), cx)
+            })
+        });
+        assert_eq!(field(&table, cx), (true, Some(None)), "back to DEFAULT");
+
+        // Stored rows never take DEFAULT.
+        cx.update(|_, cx| {
+            assert!(
+                !table
+                    .read(cx)
+                    .delegate()
+                    .takes_default(stored_row, name_col)
+            );
+        });
     }
 }
