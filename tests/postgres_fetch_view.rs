@@ -488,9 +488,11 @@ async fn jsonb_filters_do_not_rewrite_a_nul_escape() {
         schema: "tableshift_test".into(),
         name: "docs".into(),
     };
-    // jsonb cannot hold \u0000, so the filter value is rejected instead of matching U+FFFD.
-    let nul = filter("doc", FilterOp::Equals, r#""\u0000""#);
-    assert!(fetch_rows(&mut tx, &docs, &nul, 100, 0).await.is_err());
     let plain = filter("doc", FilterOp::Equals, r#"{"a":1}"#);
     assert_eq!(typed_ids(&mut tx, &docs, &plain).await, vec!["2"]);
+    // jsonb cannot hold \u0000, so the filter value is rejected instead of matching U+FFFD.
+    // (Last: the error aborts the transaction.)
+    let nul = filter("doc", FilterOp::Equals, r#""\u0000""#);
+    let err = fetch_rows(&mut tx, &docs, &nul, 100, 0).await.unwrap_err();
+    assert!(err.to_string().contains("Unicode escape"), "{err}");
 }
