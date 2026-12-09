@@ -119,6 +119,22 @@ fn nested_block_comments_and_dollars_inside_identifiers_do_not_hide_statements()
 }
 
 #[test]
+fn a_dollar_after_a_non_ascii_letter_does_not_open_a_dollar_quote() {
+    assert_eq!(
+        texts("select año$x$ from t; select 2"),
+        ["select año$x$ from t;", "select 2"]
+    );
+    assert_eq!(
+        texts("select ñ$x$ from t;\nselect 2"),
+        ["select ñ$x$ from t;", "select 2"]
+    );
+    assert_eq!(
+        statement_ranges("select diseño$$; delete from t; $$").len(),
+        3
+    );
+}
+
+#[test]
 fn a_dollar_after_a_word_is_part_of_the_identifier_and_an_open_comment_runs_to_the_end() {
     assert_eq!(statement_ranges("select x$$; delete from t; $$").len(), 3);
     assert!(statement_ranges("/* a /* b */ delete from t").is_empty());
