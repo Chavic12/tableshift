@@ -7,13 +7,19 @@
 
 use std::ops::Range;
 
+/// Whether `b` can continue an identifier. Bytes of non-ASCII characters count, as in
+/// PostgreSQL's lexer, so `año$x` is one identifier.
+pub(crate) fn is_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_' || b >= 0x80
+}
+
 /// Byte offset just past a dollar-quote opener at `i` (`$tag$`), with the tag text.
 fn dollar_tag(bytes: &[u8], i: usize) -> Option<(usize, &[u8])> {
     if bytes.get(i) != Some(&b'$') {
         return None;
     }
-    // A `$` inside an identifier (`foo$bar`) does not open a dollar quote.
-    if i > 0 && (bytes[i - 1].is_ascii_alphanumeric() || matches!(bytes[i - 1], b'_' | b'$')) {
+    // A `$` inside an identifier (`foo$bar`, `año$x`) does not open a dollar quote.
+    if i > 0 && (is_ident_byte(bytes[i - 1]) || bytes[i - 1] == b'$') {
         return None;
     }
     let mut j = i + 1;
@@ -34,8 +40,7 @@ fn dollar_tag(bytes: &[u8], i: usize) -> Option<(usize, &[u8])> {
 /// Whether the `'` at `i` opens an escape string: `E'…'`, where the `E` is not the end
 /// of a longer word.
 fn is_escape_string(bytes: &[u8], i: usize) -> bool {
-    let word_char = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
-    i >= 1 && matches!(bytes[i - 1], b'e' | b'E') && (i < 2 || !word_char(bytes[i - 2]))
+    i >= 1 && matches!(bytes[i - 1], b'e' | b'E') && (i < 2 || !is_ident_byte(bytes[i - 2]))
 }
 
 /// Index just past the end of the quoted/commented/dollar-quoted run starting at `i`,
@@ -112,10 +117,15 @@ fn has_code(chunk: &str) -> bool {
             || (bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*'));
         if comment {
             i = skip_special(bytes, i).unwrap_or(bytes.len());
-        } else if bytes[i].is_ascii_whitespace() || bytes[i] == b';' {
+        } else if bytes[i] == b';' {
             i += 1;
         } else {
-            return true;
+            // Whitespace as `str::trim` sees it, including non-ASCII (e.g. U+00A0), so a
+            // chunk counted as code always has something left after trimming.
+            match chunk[i..].chars().next() {
+                Some(c) if c.is_whitespace() => i += c.len_utf8(),
+                _ => return true,
+            }
         }
     }
     false
@@ -131,7 +141,9 @@ pub fn statement_ranges(sql: &str) -> Vec<Range<usize>> {
         if has_code(chunk) {
             let lead = chunk.len() - chunk.trim_start().len();
             let trail = chunk.len() - chunk.trim_end().len();
-            ranges.push(start + lead..end - trail);
+            if lead + trail < chunk.len() {
+                ranges.push(start + lead..end - trail);
+            }
         }
     };
     let (mut start, mut i) = (0, 0);

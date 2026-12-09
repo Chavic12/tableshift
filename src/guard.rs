@@ -4,7 +4,7 @@
 //! Detection reads the SQL text, so a function with side effects called from a SELECT
 //! (`SELECT setval(…)`, `SELECT dblink_exec(…)`) is not recognized as a write.
 
-use crate::statements::{skip_special, statement_ranges};
+use crate::statements::{is_ident_byte, skip_special, statement_ranges};
 
 /// Longest statement text shown in a confirmation dialog.
 const MAX_SHOWN: usize = 200;
@@ -28,9 +28,11 @@ fn code_words(sql: &str) -> Vec<String> {
     while i < bytes.len() {
         if let Some(next) = skip_special(bytes, i) {
             i = next;
-        } else if bytes[i].is_ascii_alphabetic() || bytes[i] == b'_' {
+        } else if is_ident_byte(bytes[i]) && !bytes[i].is_ascii_digit() {
+            // Non-ASCII letters are identifier characters too, so `pequeñinto` is one
+            // word, not `into`; the word ends on an ASCII byte, a char boundary.
             let start = i;
-            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+            while i < bytes.len() && is_ident_byte(bytes[i]) {
                 i += 1;
             }
             words.push(sql[start..i].to_ascii_lowercase());

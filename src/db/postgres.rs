@@ -68,12 +68,29 @@ pub async fn fetch_rows(
     // to the `::text` output column of the same name, comparing and sorting as text.
     let qualified = |name: &str| format!("t.{}", quote_ident(name));
     // The column as compared and sorted, and the type its filter value is cast to.
-    // `bit` without a length means bit(1), so bit(n) compares as `bit varying`; json has
-    // no equality or ordering operators, so it compares and sorts as jsonb.
+    // `bit` without a length means bit(1), so bit(n) (and each element of bit(n)[])
+    // compares as `bit varying`; json has no equality or ordering operators, so it
+    // compares and sorts as jsonb. jsonb cannot hold the escape `\u0000`, and casting one
+    // such row would fail the whole query, so both sides replace it with `\ufffd` (the
+    // replacement character) first. Trade-off: NUL then compares equal to U+FFFD, and a
+    // literal backslash followed by "u0000" (`\\u0000`) reads as `\\ufffd`; every other
+    // value keeps its exact, key-order and whitespace-insensitive jsonb semantics.
+    // `character` without a length means char(1) and would cut the filter value to one
+    // character, so char(n) values compare as `character varying` (trailing blanks of the
+    // stored value are ignored, as in PostgreSQL's own char comparisons).
     let comparable = |column: &ColumnInfo| match column.base_type.as_str() {
         "bit" => (qualified(&column.name), "bit varying".to_string()),
+        "character" => (qualified(&column.name), "character varying".to_string()),
+        "character[]" => (
+            format!("{}::character varying[]", qualified(&column.name)),
+            "character varying[]".to_string(),
+        ),
+        "bit[]" => (
+            format!("{}::bit varying[]", qualified(&column.name)),
+            "bit varying[]".to_string(),
+        ),
         "json" => (
-            format!("{}::jsonb", qualified(&column.name)),
+            json_as_jsonb(&format!("{}::text", qualified(&column.name))),
             "jsonb".to_string(),
         ),
         _ => (qualified(&column.name), column.base_type.clone()),
@@ -87,7 +104,11 @@ pub async fn fetch_rows(
         let col = qualified(&column.name);
         let (compared, compared_type) = comparable(column);
         let param = format!("${}", values.len() + 3);
-        let cast = || format!("CAST({param} AS {compared_type})");
+        // Only json columns can hold \u0000; a jsonb column keeps PostgreSQL's own error.
+        let cast = || match column.base_type.as_str() {
+            "json" => json_as_jsonb(&param),
+            _ => format!("CAST({param} AS {compared_type})"),
+        };
         conditions.push(match filter.op {
             FilterOp::Equals => format!("{compared} = {}", cast()),
             FilterOp::NotEquals => format!("{compared} <> {}", cast()),
@@ -161,6 +182,13 @@ fn escape_like(value: &str) -> String {
         .replace('\\', "\\\\")
         .replace('%', "\\%")
         .replace('_', "\\_")
+}
+
+/// The SQL expression converting `json_text` (a json value as text) to jsonb, with the
+/// escape `\u0000`, which jsonb rejects, read as `\ufffd`. E-strings keep the backslash
+/// whatever `standard_conforming_strings` is.
+fn json_as_jsonb(json_text: &str) -> String {
+    format!("replace({json_text}, E'\\\\u0000', E'\\\\ufffd')::jsonb")
 }
 
 /// Quotes a SQL identifier so names with spaces, capitals or quotes are safe.
@@ -320,14 +348,20 @@ pub async fn table_columns(
     table: &TableRef,
 ) -> Result<Vec<ColumnInfo>, sqlx::Error> {
     let rows: Vec<(String, String, String, bool)> = sqlx::query_as(
-        // For a domain, `base_type` is the domain's own base type: an explicit cast to the
-        // domain would apply its length limit by truncating, while assigning the base value
-        // to the column checks the limit and raises an error.
+        // For a domain, `base_type` is the bottom base type under every domain level: an
+        // explicit cast to a domain would apply its length limit by truncating, while
+        // assigning the base value to the column checks the limit and raises an error.
+        // It also has the base type's operators, which a domain over a domain lacks.
         "SELECT a.attname::text, format_type(a.atttypid, a.atttypmod), \
-                format_type(CASE WHEN t.typtype = 'd' THEN t.typbasetype ELSE a.atttypid END, NULL), \
+                (WITH RECURSIVE chain(oid, typtype, typbasetype) AS ( \
+                     SELECT t.oid, t.typtype, t.typbasetype FROM pg_type t \
+                     WHERE t.oid = a.atttypid \
+                     UNION ALL \
+                     SELECT t.oid, t.typtype, t.typbasetype FROM pg_type t \
+                     JOIN chain c ON t.oid = c.typbasetype WHERE c.typtype = 'd') \
+                 SELECT format_type(oid, NULL) FROM chain WHERE typtype <> 'd'), \
                 coalesce(a.attnum = ANY((i.indkey::int2[])[0:i.indnkeyatts - 1]), false) \
          FROM pg_attribute a \
-         JOIN pg_type t ON t.oid = a.atttypid \
          LEFT JOIN pg_index i ON i.indrelid = a.attrelid AND i.indisprimary \
          WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped \
          ORDER BY a.attnum",
@@ -344,6 +378,20 @@ pub async fn table_columns(
             is_primary_key,
         })
         .collect())
+}
+
+/// The type a saved value is cast to before it is assigned to a column of `base_type`.
+/// A bare `character` or `bit` means length 1, so the cast would truncate (or reject)
+/// the value before the column could check it; their varying forms keep the full value
+/// and leave the column's own length check to pad, or to raise an error.
+fn assignment_type(base_type: &str) -> &str {
+    match base_type {
+        "character" => "character varying",
+        "character[]" => "character varying[]",
+        "bit" => "bit varying",
+        "bit[]" => "bit varying[]",
+        other => other,
+    }
 }
 
 /// Apply row edits in one transaction; see [`apply_changes`].
@@ -649,8 +697,9 @@ pub struct ChangesResult {
 /// Apply deletes, then updates, then inserts in one transaction, so an update may take
 /// the key of a row deleted in the same save. Rows are located by
 /// primary key and every update or delete must hit exactly one row; any failure rolls
-/// everything back. Values are cast to the column type without its modifier, so the
-/// column assignment enforces length and precision limits instead of truncating.
+/// everything back. Values are cast to the column type without its modifier (see
+/// [`assignment_type`]), so the column assignment enforces length and precision limits
+/// instead of truncating.
 pub async fn apply_changes(
     conn: &mut PgConnection,
     table: &TableRef,
@@ -728,7 +777,7 @@ pub async fn apply_changes(
             sets.push(format!(
                 "{ident} = CAST(${} AS {})",
                 ix + 1,
-                column.base_type
+                assignment_type(&column.base_type)
             ));
             returning.push(format!("{ident}::text"));
         }
@@ -774,7 +823,11 @@ pub async fn apply_changes(
             for (ix, (name, _)) in insert.values.iter().enumerate() {
                 let column = find(name)?;
                 names.push(quote_ident(&column.name));
-                params.push(format!("CAST(${} AS {})", ix + 1, column.base_type));
+                params.push(format!(
+                    "CAST(${} AS {})",
+                    ix + 1,
+                    assignment_type(&column.base_type)
+                ));
             }
             format!(
                 "INSERT INTO {target} ({}) VALUES ({}) RETURNING {returning_all}",

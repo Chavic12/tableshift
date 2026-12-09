@@ -329,3 +329,170 @@ async fn json_columns_filter_and_sort() {
         vec!["2", "3", "1"]
     );
 }
+
+/// Rare types: a domain over a domain over json, a bit(4)[] column and a json value
+/// holding `\u0000` (which jsonb cannot represent).
+async fn setup_rare(conn: &mut PgConnection) -> TableRef {
+    for sql in [
+        "CREATE SCHEMA tableshift_test",
+        "CREATE DOMAIN tableshift_test.dj AS json",
+        "CREATE DOMAIN tableshift_test.ddj AS tableshift_test.dj",
+        "CREATE TABLE tableshift_test.rare \
+            (id int PRIMARY KEY, deep tableshift_test.ddj, bits bit(4)[], doc json)",
+        r#"INSERT INTO tableshift_test.rare VALUES
+            (1, '{"b": 2, "a": 1}', '{1010,0001}', '{"a": 1}'),
+            (2, '[1]', '{1010}', '{"s": "x\u0000y"}'),
+            (3, '{"a": 0}', '{0001,1010}', '[1]')"#,
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+    TableRef {
+        schema: "tableshift_test".into(),
+        name: "rare".into(),
+    }
+}
+
+fn sorted_by(column: &str) -> RowView {
+    RowView {
+        sort: Some((column.into(), SortOrder::Ascending)),
+        filters: Vec::new(),
+    }
+}
+
+#[tokio::test]
+async fn domain_over_domain_over_json_filters_and_sorts() {
+    let mut conn = PgConnection::connect(&database_url()).await.unwrap();
+    let mut tx = conn.begin().await.unwrap();
+    let rare = setup_rare(&mut tx).await;
+
+    let equals = filter("deep", FilterOp::Equals, r#"{"a":1,"b":2}"#);
+    assert_eq!(typed_ids(&mut tx, &rare, &equals).await, vec!["1"]);
+    let not_equals = filter("deep", FilterOp::NotEquals, "[1]");
+    assert_eq!(typed_ids(&mut tx, &rare, &not_equals).await, vec!["1", "3"]);
+    let greater = filter("deep", FilterOp::GreaterThan, r#"{"a":0}"#);
+    assert_eq!(typed_ids(&mut tx, &rare, &greater).await, vec!["1"]);
+    let less = filter("deep", FilterOp::LessThan, r#"{"a":0}"#);
+    assert_eq!(typed_ids(&mut tx, &rare, &less).await, vec!["2"]);
+    assert_eq!(
+        typed_ids(&mut tx, &rare, &sorted_by("deep")).await,
+        vec!["2", "3", "1"]
+    );
+}
+
+#[tokio::test]
+async fn bit_array_columns_match_their_full_values() {
+    let mut conn = PgConnection::connect(&database_url()).await.unwrap();
+    let mut tx = conn.begin().await.unwrap();
+    let rare = setup_rare(&mut tx).await;
+
+    let equals = filter("bits", FilterOp::Equals, "{1010,0001}");
+    assert_eq!(typed_ids(&mut tx, &rare, &equals).await, vec!["1"]);
+    let not_equals = filter("bits", FilterOp::NotEquals, "{1010,0001}");
+    assert_eq!(typed_ids(&mut tx, &rare, &not_equals).await, vec!["2", "3"]);
+    let greater = filter("bits", FilterOp::GreaterThan, "{1010}");
+    assert_eq!(typed_ids(&mut tx, &rare, &greater).await, vec!["1"]);
+    assert_eq!(
+        typed_ids(&mut tx, &rare, &sorted_by("bits")).await,
+        vec!["3", "2", "1"]
+    );
+}
+
+#[tokio::test]
+async fn json_holding_a_nul_escape_does_not_break_filters_or_sorting() {
+    let mut conn = PgConnection::connect(&database_url()).await.unwrap();
+    let mut tx = conn.begin().await.unwrap();
+    let rare = setup_rare(&mut tx).await;
+
+    // Other rows still compare semantically (key order and spacing ignored).
+    let equals = filter("doc", FilterOp::Equals, r#"{ "a" : 1 }"#);
+    assert_eq!(typed_ids(&mut tx, &rare, &equals).await, vec!["1"]);
+    let not_equals = filter("doc", FilterOp::NotEquals, "[1]");
+    assert_eq!(typed_ids(&mut tx, &rare, &not_equals).await, vec!["1", "2"]);
+    // The row holding `\u0000` is found by its own value…
+    let nul = filter("doc", FilterOp::Equals, r#"{"s":"x\u0000y"}"#);
+    assert_eq!(typed_ids(&mut tx, &rare, &nul).await, vec!["2"]);
+    // …and by contains.
+    let contains = filter("doc", FilterOp::Contains, r"\u0000");
+    assert_eq!(typed_ids(&mut tx, &rare, &contains).await, vec!["2"]);
+    // jsonb order: arrays first, then objects by key count, then keys ("a" < "s").
+    assert_eq!(
+        typed_ids(&mut tx, &rare, &sorted_by("doc")).await,
+        vec!["3", "1", "2"]
+    );
+}
+
+#[tokio::test]
+async fn char_columns_and_domains_over_them_filter_by_their_full_value() {
+    let mut conn = PgConnection::connect(&database_url()).await.unwrap();
+    let mut tx = conn.begin().await.unwrap();
+    for sql in [
+        "CREATE SCHEMA tableshift_test",
+        "CREATE DOMAIN tableshift_test.dc AS char(3)",
+        "CREATE DOMAIN tableshift_test.ddc AS tableshift_test.dc",
+        "CREATE TABLE tableshift_test.chars \
+            (id int PRIMARY KEY, c char(3), dd tableshift_test.ddc, ca char(3)[])",
+        "INSERT INTO tableshift_test.chars VALUES \
+            (1, 'ab', 'ab', '{ab,xyz}'), (2, 'a', 'a', '{a}'), (3, 'abc', 'abc', '{abc}')",
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    let chars = TableRef {
+        schema: "tableshift_test".into(),
+        name: "chars".into(),
+    };
+    for column in ["c", "dd"] {
+        let equals = filter(column, FilterOp::Equals, "ab");
+        assert_eq!(
+            typed_ids(&mut tx, &chars, &equals).await,
+            vec!["1"],
+            "{column} ="
+        );
+        let not_equals = filter(column, FilterOp::NotEquals, "ab");
+        assert_eq!(
+            typed_ids(&mut tx, &chars, &not_equals).await,
+            vec!["2", "3"],
+            "{column} <>"
+        );
+        let greater = filter(column, FilterOp::GreaterThan, "ab");
+        assert_eq!(
+            typed_ids(&mut tx, &chars, &greater).await,
+            vec!["3"],
+            "{column} >"
+        );
+    }
+    let array = filter("ca", FilterOp::Equals, "{ab,xyz}");
+    assert_eq!(typed_ids(&mut tx, &chars, &array).await, vec!["1"]);
+}
+
+#[tokio::test]
+async fn jsonb_filters_do_not_rewrite_a_nul_escape() {
+    let mut conn = PgConnection::connect(&database_url()).await.unwrap();
+    let mut tx = conn.begin().await.unwrap();
+    for sql in [
+        "CREATE SCHEMA tableshift_test",
+        "CREATE TABLE tableshift_test.docs (id int PRIMARY KEY, doc jsonb)",
+        "INSERT INTO tableshift_test.docs VALUES (1, '\"\\ufffd\"'), (2, '{\"a\": 1}')",
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    let docs = TableRef {
+        schema: "tableshift_test".into(),
+        name: "docs".into(),
+    };
+    let plain = filter("doc", FilterOp::Equals, r#"{"a":1}"#);
+    assert_eq!(typed_ids(&mut tx, &docs, &plain).await, vec!["2"]);
+    // jsonb cannot hold \u0000, so the filter value is rejected instead of matching U+FFFD.
+    // (Last: the error aborts the transaction.)
+    let nul = filter("doc", FilterOp::Equals, r#""\u0000""#);
+    let err = fetch_rows(&mut tx, &docs, &nul, 100, 0).await.unwrap_err();
+    assert!(err.to_string().contains("Unicode escape"), "{err}");
+}
