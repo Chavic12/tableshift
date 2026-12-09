@@ -3,11 +3,12 @@
   "chosen": "01-command-launcher.html",
   "handoffs": {
     "01-command-launcher.html": {
-      "status": "sent",
+      "status": "in_progress",
       "queued": false,
       "sentAt": "2026-12-09T03:27:27.365Z",
-      "startedAt": null,
-      "implementedAt": null
+      "startedAt": "2026-12-09T03:27:39.428Z",
+      "implementedAt": null,
+      "note": "Implementing in GPUI (src/connect_form.rs) on branch feat/connection-launcher."
     }
   }
 }
