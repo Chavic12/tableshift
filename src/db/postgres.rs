@@ -371,6 +371,20 @@ pub async fn table_columns(
         .collect())
 }
 
+/// The type a saved value is cast to before it is assigned to a column of `base_type`.
+/// A bare `character` or `bit` means length 1, so the cast would truncate (or reject)
+/// the value before the column could check it; their varying forms keep the full value
+/// and leave the column's own length check to pad, or to raise an error.
+fn assignment_type(base_type: &str) -> &str {
+    match base_type {
+        "character" => "character varying",
+        "character[]" => "character varying[]",
+        "bit" => "bit varying",
+        "bit[]" => "bit varying[]",
+        other => other,
+    }
+}
+
 /// Apply row edits in one transaction; see [`apply_changes`].
 pub async fn apply_edits(
     conn: &mut PgConnection,
@@ -674,8 +688,9 @@ pub struct ChangesResult {
 /// Apply deletes, then updates, then inserts in one transaction, so an update may take
 /// the key of a row deleted in the same save. Rows are located by
 /// primary key and every update or delete must hit exactly one row; any failure rolls
-/// everything back. Values are cast to the column type without its modifier, so the
-/// column assignment enforces length and precision limits instead of truncating.
+/// everything back. Values are cast to the column type without its modifier (see
+/// [`assignment_type`]), so the column assignment enforces length and precision limits
+/// instead of truncating.
 pub async fn apply_changes(
     conn: &mut PgConnection,
     table: &TableRef,
@@ -753,7 +768,7 @@ pub async fn apply_changes(
             sets.push(format!(
                 "{ident} = CAST(${} AS {})",
                 ix + 1,
-                column.base_type
+                assignment_type(&column.base_type)
             ));
             returning.push(format!("{ident}::text"));
         }
@@ -799,7 +814,11 @@ pub async fn apply_changes(
             for (ix, (name, _)) in insert.values.iter().enumerate() {
                 let column = find(name)?;
                 names.push(quote_ident(&column.name));
-                params.push(format!("CAST(${} AS {})", ix + 1, column.base_type));
+                params.push(format!(
+                    "CAST(${} AS {})",
+                    ix + 1,
+                    assignment_type(&column.base_type)
+                ));
             }
             format!(
                 "INSERT INTO {target} ({}) VALUES ({}) RETURNING {returning_all}",

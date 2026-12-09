@@ -218,6 +218,67 @@ async fn inserted_values_are_checked_not_truncated() {
 }
 
 #[tokio::test]
+async fn inserted_char_and_bit_values_keep_full_length_or_error() {
+    let mut conn = PgConnection::connect(&database_url()).await.unwrap();
+    let mut tx = conn.begin().await.unwrap();
+    setup(&mut tx).await;
+    sqlx::query("CREATE TABLE tableshift_test.fixed (id int PRIMARY KEY, c char(3), b bit(4))")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+
+    let changes = TableChanges {
+        inserts: vec![insert(&[
+            ("id", Some("1")),
+            ("c", Some("ab")),
+            ("b", Some("1010")),
+        ])],
+        ..Default::default()
+    };
+    let result = apply_changes(&mut tx, &table("fixed"), &changes)
+        .await
+        .unwrap();
+    assert_eq!(
+        result.inserted,
+        vec![vec![
+            Some("1".into()),
+            Some("ab".into()),
+            Some("1010".into())
+        ]]
+    );
+    let stored: (String, String) = sqlx::query_as(
+        "SELECT c::text || '|' || octet_length(c), b::text FROM tableshift_test.fixed",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(stored, ("ab|3".into(), "1010".into()));
+
+    for (column, value, message) in [
+        ("c", "abcd", "value too long for type character(3)"),
+        (
+            "b",
+            "10101",
+            "bit string length 5 does not match type bit(4)",
+        ),
+    ] {
+        let changes = TableChanges {
+            inserts: vec![insert(&[("id", Some("2")), (column, Some(value))])],
+            ..Default::default()
+        };
+        let err = apply_changes(&mut tx, &table("fixed"), &changes)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains(message), "{err}");
+    }
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM tableshift_test.fixed")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+}
+
+#[tokio::test]
 async fn tables_without_a_primary_key_reject_inserts_and_deletes() {
     let mut conn = PgConnection::connect(&database_url()).await.unwrap();
     let mut tx = conn.begin().await.unwrap();

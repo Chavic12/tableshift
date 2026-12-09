@@ -347,3 +347,173 @@ async fn too_long_value_in_a_domain_over_a_domain_is_an_error_not_a_truncation()
         .unwrap();
     assert_eq!(code, ("abc".into(),));
 }
+
+async fn run_all(conn: &mut PgConnection, statements: &[&str]) {
+    for sql in statements {
+        sqlx::query(sqlx::AssertSqlSafe(*sql))
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+}
+
+async fn text_of(conn: &mut PgConnection, sql: &str) -> String {
+    let (value,): (String,) = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .fetch_one(conn)
+        .await
+        .unwrap();
+    value
+}
+
+#[tokio::test]
+async fn char_column_keeps_the_full_value_and_rejects_too_long() {
+    let mut conn = PgConnection::connect(&database_url()).await.unwrap();
+    let mut tx = conn.begin().await.unwrap();
+    setup(&mut tx).await;
+    run_all(
+        &mut tx,
+        &[
+            "CREATE TABLE tableshift_test.fixed (id int PRIMARY KEY, c char(3))",
+            "INSERT INTO tableshift_test.fixed VALUES (1, 'xyz')",
+        ],
+    )
+    .await;
+
+    let stored = apply_edits(&mut tx, &table("fixed"), &[edit(&["1"], "c", Some("ab"))])
+        .await
+        .unwrap();
+    assert_eq!(stored, vec![vec![Some("ab".into())]]);
+    let c = text_of(
+        &mut tx,
+        "SELECT c::text || '|' || octet_length(c) FROM tableshift_test.fixed",
+    )
+    .await;
+    assert_eq!(c, "ab|3");
+
+    let err = apply_edits(&mut tx, &table("fixed"), &[edit(&["1"], "c", Some("abcd"))])
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("too long"), "{err}");
+    assert_eq!(
+        text_of(&mut tx, "SELECT c::text FROM tableshift_test.fixed").await,
+        "ab"
+    );
+}
+
+#[tokio::test]
+async fn domain_over_domain_over_char_keeps_the_full_value() {
+    let mut conn = PgConnection::connect(&database_url()).await.unwrap();
+    let mut tx = conn.begin().await.unwrap();
+    setup(&mut tx).await;
+    for sql in [
+        "CREATE DOMAIN tableshift_test.dc AS char(3)",
+        "CREATE DOMAIN tableshift_test.ddc AS tableshift_test.dc",
+        "CREATE TABLE tableshift_test.ch (id int PRIMARY KEY, c tableshift_test.ddc)",
+        "INSERT INTO tableshift_test.ch VALUES (1, 'xyz')",
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    apply_edits(&mut tx, &table("ch"), &[edit(&["1"], "c", Some("ab"))])
+        .await
+        .unwrap();
+    let c: (String,) = sqlx::query_as("SELECT c::text FROM tableshift_test.ch")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(c.0.trim_end(), "ab");
+    let err = apply_edits(&mut tx, &table("ch"), &[edit(&["1"], "c", Some("abcd"))])
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("too long"), "{err}");
+}
+
+#[tokio::test]
+async fn bit_and_bit_array_columns_store_full_values() {
+    let mut conn = PgConnection::connect(&database_url()).await.unwrap();
+    let mut tx = conn.begin().await.unwrap();
+    setup(&mut tx).await;
+    run_all(
+        &mut tx,
+        &[
+            "CREATE TABLE tableshift_test.bits (id int PRIMARY KEY, b bit(4), bs bit(4)[], cs char(3)[])",
+            "INSERT INTO tableshift_test.bits VALUES (1, B'0000', '{0000}', '{xyz}')",
+        ],
+    )
+    .await;
+
+    apply_edits(
+        &mut tx,
+        &table("bits"),
+        &[edit_row(
+            &["1"],
+            &[
+                ("b", Some("1010")),
+                ("bs", Some("{1010,0001}")),
+                ("cs", Some("{ab,abc}")),
+            ],
+        )],
+    )
+    .await
+    .unwrap();
+    let row = text_of(
+        &mut tx,
+        "SELECT b::text || ' ' || bs::text || ' ' || cs::text FROM tableshift_test.bits",
+    )
+    .await;
+    assert_eq!(row, "1010 {1010,0001} {\"ab \",abc}");
+
+    let err = apply_edits(&mut tx, &table("bits"), &[edit(&["1"], "b", Some("10101"))])
+        .await
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("does not match type bit(4)"),
+        "{err}"
+    );
+    let err = apply_edits(
+        &mut tx,
+        &table("bits"),
+        &[edit(&["1"], "cs", Some("{abcd}"))],
+    )
+    .await
+    .unwrap_err();
+    assert!(err.to_string().contains("too long"), "{err}");
+    assert_eq!(
+        text_of(&mut tx, "SELECT b::text FROM tableshift_test.bits").await,
+        "1010"
+    );
+}
+
+#[tokio::test]
+async fn char_and_bit_primary_keys_still_locate_their_row() {
+    let mut conn = PgConnection::connect(&database_url()).await.unwrap();
+    let mut tx = conn.begin().await.unwrap();
+    setup(&mut tx).await;
+    run_all(
+        &mut tx,
+        &[
+            "CREATE TABLE tableshift_test.ck (k char(3) PRIMARY KEY, v text)",
+            "INSERT INTO tableshift_test.ck VALUES ('ab', 'old')",
+            "CREATE TABLE tableshift_test.bk (k bit(4) PRIMARY KEY, v text)",
+            "INSERT INTO tableshift_test.bk VALUES (B'1010', 'old')",
+        ],
+    )
+    .await;
+
+    apply_edits(&mut tx, &table("ck"), &[edit(&["ab"], "v", Some("new"))])
+        .await
+        .unwrap();
+    apply_edits(&mut tx, &table("bk"), &[edit(&["1010"], "v", Some("new"))])
+        .await
+        .unwrap();
+    assert_eq!(
+        text_of(&mut tx, "SELECT v FROM tableshift_test.ck").await,
+        "new"
+    );
+    assert_eq!(
+        text_of(&mut tx, "SELECT v FROM tableshift_test.bk").await,
+        "new"
+    );
+}
