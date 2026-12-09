@@ -75,8 +75,16 @@ pub async fn fetch_rows(
     // replacement character) first. Trade-off: NUL then compares equal to U+FFFD, and a
     // literal backslash followed by "u0000" (`\\u0000`) reads as `\\ufffd`; every other
     // value keeps its exact, key-order and whitespace-insensitive jsonb semantics.
+    // `character` without a length means char(1) and would cut the filter value to one
+    // character, so char(n) values compare as `character varying` (trailing blanks of the
+    // stored value are ignored, as in PostgreSQL's own char comparisons).
     let comparable = |column: &ColumnInfo| match column.base_type.as_str() {
         "bit" => (qualified(&column.name), "bit varying".to_string()),
+        "character" => (qualified(&column.name), "character varying".to_string()),
+        "character[]" => (
+            format!("{}::character varying[]", qualified(&column.name)),
+            "character varying[]".to_string(),
+        ),
         "bit[]" => (
             format!("{}::bit varying[]", qualified(&column.name)),
             "bit varying[]".to_string(),

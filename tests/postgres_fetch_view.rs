@@ -423,3 +423,49 @@ async fn json_holding_a_nul_escape_does_not_break_filters_or_sorting() {
         vec!["3", "1", "2"]
     );
 }
+
+#[tokio::test]
+async fn char_columns_and_domains_over_them_filter_by_their_full_value() {
+    let mut conn = PgConnection::connect(&database_url()).await.unwrap();
+    let mut tx = conn.begin().await.unwrap();
+    for sql in [
+        "CREATE SCHEMA tableshift_test",
+        "CREATE DOMAIN tableshift_test.dc AS char(3)",
+        "CREATE DOMAIN tableshift_test.ddc AS tableshift_test.dc",
+        "CREATE TABLE tableshift_test.chars \
+            (id int PRIMARY KEY, c char(3), dd tableshift_test.ddc, ca char(3)[])",
+        "INSERT INTO tableshift_test.chars VALUES \
+            (1, 'ab', 'ab', '{ab,xyz}'), (2, 'a', 'a', '{a}'), (3, 'abc', 'abc', '{abc}')",
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    let chars = TableRef {
+        schema: "tableshift_test".into(),
+        name: "chars".into(),
+    };
+    for column in ["c", "dd"] {
+        let equals = filter(column, FilterOp::Equals, "ab");
+        assert_eq!(
+            typed_ids(&mut tx, &chars, &equals).await,
+            vec!["1"],
+            "{column} ="
+        );
+        let not_equals = filter(column, FilterOp::NotEquals, "ab");
+        assert_eq!(
+            typed_ids(&mut tx, &chars, &not_equals).await,
+            vec!["2", "3"],
+            "{column} <>"
+        );
+        let greater = filter(column, FilterOp::GreaterThan, "ab");
+        assert_eq!(
+            typed_ids(&mut tx, &chars, &greater).await,
+            vec!["3"],
+            "{column} >"
+        );
+    }
+    let array = filter("ca", FilterOp::Equals, "{ab,xyz}");
+    assert_eq!(typed_ids(&mut tx, &chars, &array).await, vec!["1"]);
+}
