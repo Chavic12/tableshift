@@ -117,10 +117,15 @@ fn has_code(chunk: &str) -> bool {
             || (bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*'));
         if comment {
             i = skip_special(bytes, i).unwrap_or(bytes.len());
-        } else if bytes[i].is_ascii_whitespace() || bytes[i] == b';' {
+        } else if bytes[i] == b';' {
             i += 1;
         } else {
-            return true;
+            // Whitespace as `str::trim` sees it, including non-ASCII (e.g. U+00A0), so a
+            // chunk counted as code always has something left after trimming.
+            match chunk[i..].chars().next() {
+                Some(c) if c.is_whitespace() => i += c.len_utf8(),
+                _ => return true,
+            }
         }
     }
     false
@@ -136,7 +141,9 @@ pub fn statement_ranges(sql: &str) -> Vec<Range<usize>> {
         if has_code(chunk) {
             let lead = chunk.len() - chunk.trim_start().len();
             let trail = chunk.len() - chunk.trim_end().len();
-            ranges.push(start + lead..end - trail);
+            if lead + trail < chunk.len() {
+                ranges.push(start + lead..end - trail);
+            }
         }
     };
     let (mut start, mut i) = (0, 0);

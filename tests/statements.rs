@@ -139,3 +139,21 @@ fn a_dollar_after_a_word_is_part_of_the_identifier_and_an_open_comment_runs_to_t
     assert_eq!(statement_ranges("select x$$; delete from t; $$").len(), 3);
     assert!(statement_ranges("/* a /* b */ delete from t").is_empty());
 }
+
+#[test]
+fn unicode_whitespace_only_chunk_and_real_dollar_quotes() {
+    assert_eq!(
+        tableshift::guard::modifying_statement("select 1;\u{a0}"),
+        None
+    );
+    assert_eq!(
+        tableshift::guard::modifying_statement("select ñ$a$;\u{2003}"),
+        None
+    );
+    assert_eq!(texts("select 1;\u{a0}"), vec!["select 1;"]);
+    assert_eq!(statement_ranges("select ($$x;$$); delete from t").len(), 2);
+    assert_eq!(
+        statement_ranges("select 1 where a=$$x;$$; delete from t").len(),
+        2
+    );
+}
