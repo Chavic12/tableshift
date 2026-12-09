@@ -469,3 +469,28 @@ async fn char_columns_and_domains_over_them_filter_by_their_full_value() {
     let array = filter("ca", FilterOp::Equals, "{ab,xyz}");
     assert_eq!(typed_ids(&mut tx, &chars, &array).await, vec!["1"]);
 }
+
+#[tokio::test]
+async fn jsonb_filters_do_not_rewrite_a_nul_escape() {
+    let mut conn = PgConnection::connect(&database_url()).await.unwrap();
+    let mut tx = conn.begin().await.unwrap();
+    for sql in [
+        "CREATE SCHEMA tableshift_test",
+        "CREATE TABLE tableshift_test.docs (id int PRIMARY KEY, doc jsonb)",
+        "INSERT INTO tableshift_test.docs VALUES (1, '\"\\ufffd\"'), (2, '{\"a\": 1}')",
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    let docs = TableRef {
+        schema: "tableshift_test".into(),
+        name: "docs".into(),
+    };
+    // jsonb cannot hold \u0000, so the filter value is rejected instead of matching U+FFFD.
+    let nul = filter("doc", FilterOp::Equals, r#""\u0000""#);
+    assert!(fetch_rows(&mut tx, &docs, &nul, 100, 0).await.is_err());
+    let plain = filter("doc", FilterOp::Equals, r#"{"a":1}"#);
+    assert_eq!(typed_ids(&mut tx, &docs, &plain).await, vec!["2"]);
+}

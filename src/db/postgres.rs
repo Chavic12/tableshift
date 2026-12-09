@@ -104,8 +104,9 @@ pub async fn fetch_rows(
         let col = qualified(&column.name);
         let (compared, compared_type) = comparable(column);
         let param = format!("${}", values.len() + 3);
-        let cast = || match compared_type.as_str() {
-            "jsonb" => json_as_jsonb(&param),
+        // Only json columns can hold \u0000; a jsonb column keeps PostgreSQL's own error.
+        let cast = || match column.base_type.as_str() {
+            "json" => json_as_jsonb(&param),
             _ => format!("CAST({param} AS {compared_type})"),
         };
         conditions.push(match filter.op {
