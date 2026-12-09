@@ -50,7 +50,8 @@ cargo clippy --all-targets
 cargo test
 ```
 
-All three must pass. Then:
+All three must pass. CI (`.github/workflows/ci.yml`) runs the same checks on every pull
+request, with clippy warnings as errors and the tests against a fresh PostgreSQL. Then:
 
 - One logical change per pull request; split large ones.
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org):

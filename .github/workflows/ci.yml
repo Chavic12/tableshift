@@ -1,0 +1,56 @@
+# Checks every pull request and every push to main: formatting, lints and the full test
+# suite, which needs a running PostgreSQL (DATABASE_URL, default postgres://localhost/postgres).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A new push to a pull request replaces its running check; every push to main is checked.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: fmt, clippy, test
+    # GPUI targets macOS here, the same runner the release workflow uses.
+    runs-on: macos-latest
+    env:
+      DATABASE_URL: postgres://localhost/postgres
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        run: |
+          rustup update stable
+          rustup default stable
+          rustup component add rustfmt clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Start PostgreSQL
+        # Homebrew's initdb makes the runner's user a superuser, which is the user the
+        # tests connect as.
+        run: |
+          brew install postgresql@17
+          brew services start postgresql@17
+          bin="$(brew --prefix postgresql@17)/bin"
+          for _ in $(seq 1 30); do
+            "$bin/pg_isready" -h localhost && break
+            sleep 1
+          done
+          "$bin/pg_isready" -h localhost
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --locked
