@@ -3,12 +3,12 @@
   "chosen": "01-command-launcher.html",
   "handoffs": {
     "01-command-launcher.html": {
-      "status": "in_progress",
+      "status": "implemented",
       "queued": false,
       "sentAt": "2026-12-09T03:27:27.365Z",
       "startedAt": "2026-12-09T03:27:39.428Z",
-      "implementedAt": null,
-      "note": "Implementing in GPUI (src/connect_form.rs) on branch feat/connection-launcher."
+      "implementedAt": "2026-12-09T04:06:38.246Z",
+      "note": "Implemented in GPUI on feat/connection-launcher (src/connect_form/). Omitted: last-used sort/time, recent tables, READ-ONLY badge, connect history (no such data). Checked by screenshots in dark and light."
     }
   }
 }
