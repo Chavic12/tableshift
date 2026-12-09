@@ -37,8 +37,12 @@ impl ConnectForm {
                 .px_6()
                 .py_2()
                 .gap_2()
-                .bg(theme.danger)
-                .text_color(theme.danger_foreground)
+                // Danger text on a subtle danger tint: `danger_foreground` on a solid
+                // `danger` fill is red-on-red in some themes.
+                .bg(theme.danger.opacity(0.14))
+                .border_b_1()
+                .border_color(theme.danger.opacity(0.55))
+                .text_color(theme.danger)
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(Icon::new(IconName::TriangleAlert).size_3p5())
