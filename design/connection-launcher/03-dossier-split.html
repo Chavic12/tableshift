@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tableshift — Connection launcher · Dossier split view</title>
+<style>
+:root{color-scheme:dark;--bg:#0d0d0d;--panel:#141414;--raise:#1a1a1a;--hover:#1c1c1c;--sel:#262626;--border:#262626;--border-strong:#3a3a3a;--text:#e5e5e5;--muted:#8a8a8a;--primary:#fafafa;--on-primary:#0d0d0d;--focus:#8ab4ff;
+--local:#4ade80;--dev:#60a5fa;--stg:#fbbf24;--prd:#f87171;--prd-solid:#dc2626;--err-bg:rgba(239,68,68,.08);
+--mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;--sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif}
+[data-theme=light]{color-scheme:light;--bg:#f6f6f7;--panel:#fff;--raise:#fafafa;--hover:#f0f0f2;--sel:#e7e7ea;--border:#e4e4e7;--border-strong:#c8c8ce;--text:#18181b;--muted:#5d5d66;--primary:#18181b;--on-primary:#fff;--focus:#2563eb;
+--local:#15803d;--dev:#1d4ed8;--stg:#b45309;--prd:#b91c1c;--err-bg:rgba(220,38,38,.06)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.45 var(--sans);-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+kbd{font:11px/1 var(--sans);border:1px solid var(--border-strong);border-bottom-width:2px;border-radius:4px;padding:2px 5px;background:var(--raise)}
+.win{display:grid;grid-template-columns:320px 1fr;height:100vh;min-height:560px}
+/* sidebar */
+aside{background:var(--panel);border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0}
+.sbh{height:52px;display:flex;align-items:center;gap:10px;padding:0 12px;flex:none}
+.lights{display:flex;gap:8px}.lights i{width:12px;height:12px;border-radius:50%;background:#ff5f57}.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+.brand{margin-left:8px;font-weight:700}.brand small{color:var(--muted);font-weight:400;margin-left:4px}
+.iconbtn{margin-left:auto;width:30px;height:28px;border-radius:6px;border:0;background:none;display:grid;place-items:center;cursor:pointer;color:var(--muted)}
+.iconbtn:hover{background:var(--hover);color:var(--text)}
+.search{margin:0 12px 8px;display:flex;align-items:center;gap:8px;height:32px;padding:0 10px;border:1px solid var(--border-strong);border-radius:8px;background:var(--bg);color:var(--muted)}
+.search:focus-within{border-color:var(--focus)}
+.search input{flex:1;border:0;background:none;outline:none;min-width:0;color:var(--text)}
+.search input::placeholder{color:var(--muted)}
+.list{flex:1;overflow:auto;padding:4px 8px 8px;outline:none}
+.list:focus-visible{box-shadow:inset 0 0 0 2px var(--focus)}
+.gh{display:flex;align-items:center;gap:6px;width:100%;border:0;background:none;padding:10px 6px 4px;font:700 10.5px var(--sans);letter-spacing:.08em;color:var(--muted);cursor:pointer;text-align:left}
+.gh:hover{color:var(--text)}
+.gh svg{transition:transform .15s}.gh[aria-expanded=false] svg{transform:rotate(-90deg)}
+.gh .c{color:var(--c)}
+.gh .n{margin-left:auto;font-weight:500}
+.row{display:grid;grid-template-columns:3px 1fr auto;gap:10px;align-items:center;padding:7px 8px 7px 6px;border-radius:7px;user-select:none;cursor:default}
+.row:hover{background:var(--hover)}
+.row[aria-selected=true]{background:var(--sel)}
+.rail{width:3px;align-self:stretch;border-radius:2px;background:var(--c)}
+.row.prd .rail{background:repeating-linear-gradient(var(--prd) 0 4px,transparent 4px 7px)}
+.rn{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rs{font:11.5px var(--mono);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ri{font-size:11px;color:var(--muted)}
+.ri .err{color:var(--prd);font-weight:700}
+.spin{width:13px;height:13px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite;display:inline-block;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+.sbf{flex:none;border-top:1px solid var(--border);padding:10px 12px;display:grid;gap:8px}
+.keys{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11px;color:var(--muted)}
+.keys span{display:inline-flex;gap:3px;align-items:center}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:32px;padding:0 12px;border-radius:7px;border:1px solid var(--border-strong);background:var(--raise);cursor:pointer;font-weight:500;white-space:nowrap}
+.btn:hover{background:var(--hover)}
+.btn.primary{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
+.btn.danger{background:var(--prd-solid);border-color:var(--prd-solid);color:#fff}
+.btn.ghost{background:none;border-color:transparent;color:var(--muted)}.btn.ghost:hover{color:var(--text);background:var(--hover)}
+.btn kbd{background:transparent;border-color:currentColor;opacity:.7}
+.mock{border:1px dashed var(--border-strong);background:none;border-radius:6px;padding:3px 8px;cursor:pointer;color:var(--muted);font-size:11px;justify-self:start}
+.empty{padding:28px 12px;text-align:center;color:var(--muted)}
+/* dossier */
+main{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bg);position:relative}
+.top{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding:0 20px;border-bottom:1px solid var(--border);position:relative}
+.top .crumb{color:var(--muted)}
+.top .sp{flex:1}
+.stripe{position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--env,transparent)}
+.dos{flex:1;overflow:auto;padding:28px 36px 24px;display:grid;grid-template-columns:1fr 280px;gap:28px;align-content:start}
+.hazard{grid-column:1/-1;display:flex;gap:10px;align-items:center;padding:10px 14px;border-radius:10px;color:#fff;font-weight:600;font-size:12.5px;background:repeating-linear-gradient(-45deg,#b91c1c 0 12px,#991b1b 12px 24px)}
+.hazard span{font-weight:400;opacity:.92}
+.hd .tag{font:700 10.5px/1 var(--sans);letter-spacing:.08em;color:var(--c);display:inline-flex;gap:6px;align-items:center}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--c);flex:none}
+.hd h2{font-size:30px;line-height:1.15;letter-spacing:-.02em;margin:8px 0 6px}
+.uri{font:13px/1.5 var(--mono);color:var(--muted);word-break:break-all}
+.uri b{color:var(--text);font-weight:500}
+.go{margin-top:22px;display:grid;gap:10px}
+.cta{height:52px;font-size:15px;border-radius:10px;justify-content:space-between;padding:0 18px}
+.cta svg{flex:none}
+.opt{display:flex;gap:10px;align-items:flex-start;font-size:12.5px;padding:10px 12px;border:1px solid var(--border);border-radius:9px;background:var(--panel)}
+.opt input{margin-top:2px}
+.opt small{display:block;color:var(--muted)}
+.track{border:1px solid var(--border-strong);border-radius:10px;padding:14px 16px;background:var(--panel)}
+.track ol{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:9px}
+.track li{display:grid;grid-template-columns:18px 1fr auto;gap:8px;align-items:center;color:var(--muted);font-size:12.5px}
+.track li.done,.track li.now{color:var(--text)}.track li.now{font-weight:600}
+.track li .t{font:11px var(--mono);color:var(--muted)}
+.alert{border:1px solid color-mix(in srgb,var(--prd) 55%,transparent);background:var(--err-bg);border-radius:10px;padding:12px 14px}
+.alert strong{color:var(--prd);display:block;margin-bottom:4px}
+.alert code{font:12px var(--mono)}
+.okbox{border:1px solid var(--local);border-radius:10px;padding:14px 16px;display:flex;gap:10px;align-items:center;background:var(--panel)}
+.side{display:grid;gap:18px;align-content:start}
+.box{border:1px solid var(--border);border-radius:10px;background:var(--panel)}
+.box h3{margin:0;padding:10px 12px;border-bottom:1px solid var(--border);font:700 10.5px var(--sans);letter-spacing:.08em;color:var(--muted)}
+dl{margin:0;padding:10px 12px;display:grid;grid-template-columns:80px 1fr;gap:7px 10px}
+dt{color:var(--muted);font-size:12px}dd{margin:0;font:12px var(--mono);overflow-wrap:anywhere}
+.tl{list-style:none;margin:0;padding:4px}
+.tl li button{width:100%;display:flex;gap:8px;align-items:center;border:0;background:none;padding:6px 8px;border-radius:6px;text-align:left;font:12.5px var(--mono);cursor:default}
+.tl li button:hover{background:var(--hover)}
+.tl li button span{margin-left:auto;font:11px var(--sans);color:var(--muted)}
+.hist{list-style:none;margin:0;padding:8px 12px;display:grid;gap:6px;font-size:12px}
+.hist li{display:flex;gap:8px;color:var(--muted)}.hist li b{font-weight:600}
+.hist .y{color:var(--local)}.hist .n{color:var(--prd)}
+.confirm{grid-column:1/-1;display:flex;gap:10px;align-items:center;border:1px solid var(--prd-solid);background:var(--err-bg);border-radius:10px;padding:10px 14px}
+.confirm span{flex:1}
+/* form */
+form{display:grid;gap:12px;max-width:520px}
+.g2{display:grid;grid-template-columns:1fr 110px;gap:12px}
+label.f{display:grid;gap:5px;font-size:12px;color:var(--muted)}
+label.f input{height:34px;border-radius:7px;border:1px solid var(--border-strong);background:var(--panel);padding:0 10px;font:13px var(--mono);color:var(--text)}
+label.f input:focus{outline:2px solid var(--focus);outline-offset:0}
+.chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--border);background:none;cursor:pointer;color:var(--muted);font-size:12px}
+.chip[aria-checked=true]{background:var(--sel);color:var(--text);border-color:var(--border-strong)}
+@media (max-width:900px){.win{grid-template-columns:260px 1fr}.dos{grid-template-columns:1fr;padding:20px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.spin{border-right-color:currentColor;opacity:.6}}
+</style>
+</head>
+<body>
+<div class="win">
+  <aside aria-label="Saved connections">
+    <div class="sbh"><div class="lights" aria-hidden="true"><i></i><i></i><i></i></div><span class="brand">tableshift<small>0.1</small></span>
+      <button class="iconbtn" id="theme" type="button" aria-label="Switch to light theme"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5a6.5 6.5 0 1 0 0 13V1.5Z" fill="currentColor"/><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor"/></svg></button></div>
+    <div class="search"><svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="m13 13 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><label for="q" class="sr">Search name, host, database or user</label><input id="q" placeholder="Search name, host, database" autocomplete="off" spellcheck="false"></div>
+    <div class="list" id="list" role="listbox" aria-label="Connections grouped by environment" tabindex="0"></div>
+    <div class="sbf">
+      <button class="btn" id="newBtn" type="button" style="width:100%;justify-content:space-between"><span>+ New connection</span><kbd>⌘N</kbd></button>
+      <div class="keys" aria-label="Keyboard shortcuts"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>↵</kbd> connect</span><span><kbd>⌫</kbd> delete</span><span><kbd>esc</kbd> cancel</span></div>
+      <button class="mock" id="mockEmpty" type="button" aria-pressed="false">Mockup: empty state</button>
+    </div>
+  </aside>
+  <main id="main" aria-label="Connection dossier">
+    <div class="top"><span class="crumb" id="crumb">Connections</span><span class="sp"></span><span id="topact"></span><div class="stripe" id="stripe" aria-hidden="true"></div></div>
+    <div class="dos" id="dos"></div>
+  </main>
+  <div class="sr" role="status" aria-live="polite" id="live"></div>
+</div>
+<script>
+const ENV={prd:{label:'PRODUCTION',name:'Production',c:'var(--prd)'},stg:{label:'STAGING',name:'Staging',c:'var(--stg)'},dev:{label:'DEVELOPMENT',name:'Development',c:'var(--dev)'},local:{label:'LOCAL',name:'Local',c:'var(--local)'},none:{label:'NO ENVIRONMENT',name:'No environment',c:'var(--muted)'}};
+const GROUPS=['local','dev','stg','prd','none'];
+const SEED=[
+ {id:'local',name:'Local dev',host:'127.0.0.1',port:5432,user:'postgres',db:'shop_dev',env:'local',last:'12 min ago',ver:'PostgreSQL 16.3',tables:[['orders','12 min ago'],['products','12 min ago'],['schema_migrations','Yesterday']],hist:[['y','Today 10:41','connected in 18 ms']]},
+ {id:'inv',name:'Inventory demo',host:'localhost',port:5433,user:'chavi',db:'tableshift_inventory',env:null,last:'3 weeks ago',ver:'PostgreSQL 16.3',tables:[['items','3 wk ago'],['stock_moves','3 wk ago']],hist:[['y','Apr 28','connected in 22 ms']]},
+ {id:'dw',name:'Analytics warehouse',host:'10.0.4.12',port:5432,user:'analyst',db:'dw',env:'dev',fail:true,last:'5 days ago',ver:'PostgreSQL 15.4',tables:[['fact_orders','5 d ago'],['dim_customer','5 d ago']],hist:[['n','Mon 09:02','timed out'],['y','Fri 16:20','connected in 140 ms']]},
+ {id:'auth',name:'Auth service',host:'auth-db.dev.internal',port:6432,user:'svc_auth',db:'auth',env:'dev',last:'1 week ago',ver:'PostgreSQL 16.1',tables:[['sessions','1 wk ago'],['oauth_clients','1 wk ago']],hist:[['y','May 9','connected in 61 ms']]},
+ {id:'shop-stg',name:'Shop · Staging',host:'staging-db.shop.internal',port:5432,user:'deploy',db:'shop_stg',env:'stg',last:'Yesterday',ver:'PostgreSQL 16.3',tables:[['orders','Yesterday'],['feature_flags','Yesterday']],hist:[['y','Yesterday 17:12','connected in 74 ms']]},
+ {id:'reports',name:'Reporting sandbox',host:'reports.staging.internal',port:5432,user:'analyst',db:'reports_stg',env:'stg',last:'2 weeks ago',ver:'PostgreSQL 16.2',tables:[['weekly_revenue','2 wk ago']],hist:[['y','May 2','connected in 90 ms']]},
+ {id:'shop-prd',name:'Shop · Production',host:'db.shop.internal',port:5432,user:'app_admin',db:'shop_prd',env:'prd',last:'2 h ago',ver:'PostgreSQL 16.3',tables:[['orders','2 h ago'],['customers','2 h ago'],['payments','Yesterday'],['refunds','May 12']],hist:[['y','Today 08:55','read-only · 81 ms'],['y','Yesterday 15:30','read-write · 77 ms']]},
+ {id:'billing',name:'Billing replica',host:'billing-ro.prod.internal',port:5432,user:'readonly',db:'billing',env:'prd',ro:true,last:'Yesterday',ver:'PostgreSQL 15.6',tables:[['invoices','Yesterday'],['subscriptions','Yesterday'],['ledger_entries','May 10']],hist:[['y','Yesterday 11:04','connected in 95 ms']]}
+];
+const STEPS=c=>['Resolve '+c.host,'Open TCP connection :'+c.port,'Negotiate TLS','Authenticate as '+c.user,'Load schema'];
+let items=SEED.map(x=>({...x,hist:[...x.hist]})),q='',sel='shop-prd',conn=null,armed=null,mode='view',collapsed={},roSess={},timers=[],openTable=null;
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const live=m=>{$('#live').textContent='';setTimeout(()=>$('#live').textContent=m,30)};
+const g=c=>c.env||'none';
+const match=c=>{const t=q.trim().toLowerCase();return !t||[c.name,c.host,c.db,c.user].join(' ').toLowerCase().includes(t)};
+const vis=()=>GROUPS.flatMap(k=>q||!collapsed[k]?items.filter(c=>g(c)===k&&match(c)):[]);
+const isRO=c=>c.ro||(c.env==='prd'&&roSess[c.id]!==false);
+function renderList(){
+ const L=$('#list');
+ if(!items.length){L.innerHTML='<div class="empty">No saved connections yet.</div>';return}
+ const any=items.some(match);
+ if(!any){L.innerHTML=`<div class="empty">No connections match “${esc(q)}”.<br><br><button class="btn" data-act="clear" type="button">Clear search</button></div>`;return}
+ L.innerHTML=GROUPS.map(k=>{const cs=items.filter(c=>g(c)===k&&match(c));if(!cs.length)return'';const e=ENV[k],open=q||!collapsed[k];
+  return `<div role="group" aria-label="${e.name}"><button class="gh" type="button" data-g="${k}" aria-expanded="${!!open}" style="--c:${e.c}"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="m2 3.5 3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span class="c">${k!=='none'?'●':'○'}</span>${e.label}<span class="n">${cs.length}</span></button>${open?cs.map(rowHTML).join(''):''}</div>`}).join('');
+ if(document.getElementById('o-'+sel))L.setAttribute('aria-activedescendant','o-'+sel);
+}
+function rowHTML(c){const e=ENV[g(c)],isC=conn&&conn.id===c.id;let r=`<span>${esc(c.last)}</span>`;
+ if(isC&&conn.status==='connecting')r='<span class="spin" aria-label="Connecting"></span>';if(isC&&conn.status==='error')r='<span class="err" aria-label="Connection failed">!</span>';if(isC&&conn.status==='ok')r='<span style="color:var(--local)" aria-label="Connected">✓</span>';
+ return `<div class="row ${c.env==='prd'?'prd':''}" role="option" id="o-${c.id}" data-id="${c.id}" aria-selected="${c.id===sel}" style="--c:${e.c}"><span class="rail" aria-hidden="true"></span><div style="min-width:0"><div class="rn">${esc(c.name)}</div><div class="rs">${esc(c.host)} : ${esc(c.db)}</div></div><div class="ri">${r}</div></div>`}
+function renderDos(){
+ const D=$('#dos'),c=items.find(x=>x.id===sel);
+ if(mode==='new'){$('#crumb').textContent='New connection';$('#topact').innerHTML='';$('#stripe').style.setProperty('--env','transparent');D.innerHTML=formHTML();bindForm();return}
+ if(!items.length){$('#crumb').textContent='Connections';$('#topact').innerHTML='';D.innerHTML=`<div style="grid-column:1/-1;max-width:520px;padding-top:40px"><svg width="56" height="56" viewBox="0 0 40 40" aria-hidden="true" style="color:var(--muted)"><ellipse cx="20" cy="10" rx="13" ry="5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 10v20c0 2.8 5.8 5 13 5s13-2.2 13-5V10M7 20c0 2.8 5.8 5 13 5s13-2.2 13-5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><h2 style="font-size:24px;margin:14px 0 6px">Connect your first database</h2><p style="color:var(--muted);margin:0 0 18px">Save a connection to see it here with its recent tables and history. Tag it Production and tableshift opens it read-only by default.</p><button class="btn primary cta" data-act="new" type="button" style="width:280px">New connection <kbd>⌘N</kbd></button></div>`;return}
+ if(!c||!match(c)){D.innerHTML='<p style="color:var(--muted)">Select a connection.</p>';return}
+ const e=ENV[g(c)],isC=conn&&conn.id===c.id,prd=c.env==='prd';
+ $('#crumb').textContent=e.name+' / '+c.name;$('#stripe').style.setProperty('--env',c.env?e.c:'transparent');
+ $('#topact').innerHTML=`<button class="btn ghost" type="button">Edit</button><button class="btn ghost" data-act="arm" type="button" aria-label="Delete ${esc(c.name)}">Delete</button>`;
+ let go;
+ if(isC&&conn.status==='connecting'){const s=STEPS(c);go=`<div class="track"><div style="display:flex;align-items:center;gap:10px"><span class="spin" aria-hidden="true"></span><strong style="flex:1">Connecting${isRO(c)?' read-only':''}${openTable?' and opening '+esc(openTable):''}…</strong><button class="btn ghost" data-act="cancel" type="button">Cancel <kbd>esc</kbd></button></div><ol>${s.map((t,i)=>`<li class="${i<conn.step?'done':i===conn.step?'now':''}"><span aria-hidden="true">${i<conn.step?'✓':i===conn.step?'›':'○'}</span>${esc(t)}<span class="t">${i<conn.step?(20+i*17)+' ms':''}</span></li>`).join('')}</ol></div>`}
+ else if(isC&&conn.status==='ok'){go=`<div class="okbox" role="status"><span style="color:var(--local);font-size:18px">✓</span><div><strong>Connected to ${esc(c.db)}${isRO(c)?' (read-only)':''}</strong><div style="color:var(--muted);font-size:12px">${esc(c.ver)} · opening ${openTable?esc(openTable):'workspace'}… <em>(mockup returns here)</em></div></div></div>`}
+ else{go=`${isC&&conn.status==='error'?`<div class="alert" role="alert"><strong>Couldn’t reach ${esc(c.host)}</strong>Timed out after 10 s on <code>${esc(c.host)}:${c.port}</code>. No session was opened. This host is on the private network — check your VPN, then retry.<div style="display:flex;gap:8px;margin-top:10px"><button class="btn" data-act="connect" type="button">Retry</button><button class="btn ghost" type="button">Edit connection</button></div></div>`:''}
+  <button class="btn ${prd?'danger':'primary'} cta" data-act="connect" type="button"><span>${prd?'Connect to production':'Connect to '+esc(c.db)}</span><span style="display:flex;gap:8px;align-items:center;font-size:12px;opacity:.85">double-click or <kbd>↵</kbd></span></button>
+  ${prd?`<label class="opt"><input type="checkbox" id="ro" ${isRO(c)?'checked':''} ${c.ro?'disabled':''}><span>Open as read-only session${c.ro?' (user is read-only)':' (recommended)'}<small>Writes are blocked until you switch the session to read-write from the title bar.</small></span></label>`:''}`}
+ D.innerHTML=`${armed===c.id?`<div class="confirm" role="alert"><span>Delete <b>${esc(c.name)}</b>? Its Keychain password is removed too. Press <kbd>⌫</kbd> again to confirm.</span><button class="btn" data-act="undel" type="button">Cancel</button><button class="btn danger" data-act="del" type="button">Delete</button></div>`:''}
+ ${prd?`<div class="hazard" role="note"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1 15 14H1Z" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 6v4M8 11.5v.5" stroke="#fff" stroke-width="1.6"/></svg>PRODUCTION <span>— live customer data. Double-check before running writes.</span></div>`:''}
+ <section><div class="hd"><span class="tag" style="--c:${e.c}"><span class="dot"></span>${e.label}</span><h2>${esc(c.name)}</h2><div class="uri">postgres://<b>${esc(c.user)}</b>@<b>${esc(c.host)}</b>:${c.port}/<b>${esc(c.db)}</b></div></div><div class="go">${go}</div></section>
+ <div class="side">
+  <div class="box"><h3>DETAILS</h3><dl><dt>Host</dt><dd>${esc(c.host)}</dd><dt>Port</dt><dd>${c.port}</dd><dt>User</dt><dd>${esc(c.user)}</dd><dt>Database</dt><dd>${esc(c.db)}</dd><dt>Password</dt><dd>In Keychain</dd><dt>Server</dt><dd>${esc(c.ver)}</dd></dl></div>
+  <div class="box"><h3>RECENT TABLES · double-click to open</h3><ul class="tl">${c.tables.map(([t,w])=>`<li><button type="button" data-table="${esc(t)}">${esc(t)}<span>${esc(w)}</span></button></li>`).join('')}</ul></div>
+  <div class="box"><h3>HISTORY</h3><ul class="hist">${c.hist.map(([s,w,d])=>`<li><b class="${s}">${s==='y'?'✓':'✕'}</b>${esc(w)} · ${esc(d)}</li>`).join('')}</ul></div>
+ </div>`;
+ const ro=$('#ro');if(ro)ro.addEventListener('change',()=>{roSess[c.id]=ro.checked});
+}
+function formHTML(){return `<section style="grid-column:1/-1"><div class="hd"><h2>New connection</h2><p class="uri" style="margin:0 0 18px">The password goes to Keychain only when you save the connection.</p></div>
+<form id="nf" novalidate>
+ <div class="g2"><label class="f">Host<input name="host" placeholder="db.example.com"></label><label class="f">Port<input name="port" value="5432" inputmode="numeric"></label></div>
+ <div class="g2" style="grid-template-columns:1fr 1fr"><label class="f">User<input name="user" placeholder="postgres"></label><label class="f">Password<input name="pw" type="password" autocomplete="off"></label></div>
+ <label class="f">Database<input name="db" placeholder="postgres"></label>
+ <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="save" checked> Save this connection</label>
+ <label class="f">Name<input name="name" placeholder="e.g. Shop · Staging" style="font-family:var(--sans)"></label>
+ <div><div id="envl" style="font-size:12px;color:var(--muted);margin-bottom:6px">Environment</div><div role="radiogroup" aria-labelledby="envl" style="display:flex;gap:6px;flex-wrap:wrap">${[['',"None"],['local','Local'],['dev','Development'],['stg','Staging'],['prd','Production']].map(([k,l],i)=>`<button type="button" class="chip" role="radio" data-penv="${k}" aria-checked="${i===0}">${k?`<span class="dot" style="--c:${ENV[k].c}"></span>`:''}${l}</button>`).join('')}</div></div>
+ <p id="ferr" role="alert" style="margin:0;color:var(--prd);font-size:12px"></p>
+ <div style="display:flex;gap:8px"><button class="btn primary" type="submit">Connect <kbd>↵</kbd></button><button class="btn" type="button" data-act="back">Cancel</button></div>
+</form></section>`}
+function bindForm(){const f=$('#nf');f.host.focus();f.addEventListener('click',e=>{const b=e.target.closest('[data-penv]');if(b){f.querySelectorAll('[data-penv]').forEach(x=>x.setAttribute('aria-checked',x===b));$('#stripe').style.setProperty('--env',b.dataset.penv?ENV[b.dataset.penv].c:'transparent')}});
+ f.addEventListener('submit',e=>{e.preventDefault();if(!f.host.value.trim()){$('#ferr').textContent='Host is required.';f.host.focus();return}
+ const env=f.querySelector('[aria-checked=true]').dataset.penv||null,c={id:'n'+Date.now(),name:f.name.value.trim()||f.host.value.trim(),host:f.host.value.trim(),port:+f.port.value||5432,user:f.user.value.trim()||'postgres',db:f.db.value.trim()||'postgres',env,last:'Just now',ver:'PostgreSQL 16.3',tables:[],hist:[]};
+ items.push(c);sel=c.id;mode='view';collapsed[g(c)]=false;render();connect(c.id)})}
+function render(){renderList();renderDos()}
+function clearT(){timers.forEach(clearTimeout);timers=[]}
+function connect(id,table){const c=items.find(x=>x.id===id);if(!c||(conn&&conn.status==='connecting'))return;sel=id;armed=null;mode='view';openTable=table||null;conn={id,step:0,status:'connecting'};live('Connecting to '+c.name);render();
+ const n=STEPS(c).length;
+ for(let i=1;i<n;i++)timers.push(setTimeout(()=>{if(!conn||conn.status!=='connecting')return;if(c.fail&&i===2){conn.status='error';c.hist.unshift(['n','Just now','timed out']);live('Could not reach '+c.host+'. Timed out.');render();return}conn.step=i;render()},i*450));
+ if(!c.fail)timers.push(setTimeout(()=>{conn.status='ok';c.last='Just now';c.hist.unshift(['y','Just now',(isRO(c)?'read-only · ':'')+'connected']);live('Connected to '+c.name);render();timers.push(setTimeout(()=>{conn=null;openTable=null;render()},1800))},n*450));
+}
+function cancel(){if(conn&&conn.status==='connecting'){clearT();conn=null;live('Connection cancelled');render();return true}return false}
+function move(d){const v=vis();if(!v.length)return;let i=v.findIndex(c=>c.id===sel);i=i<0?0:Math.max(0,Math.min(v.length-1,i+d));sel=v[i].id;armed=null;mode='view';if(conn&&conn.status!=='connecting')conn=null;render();document.getElementById('o-'+sel)?.scrollIntoView({block:'nearest'})}
+function del(){const v=vis(),i=v.findIndex(c=>c.id===armed),c=items.find(x=>x.id===armed);items=items.filter(x=>x!==c);armed=null;live(c.name+' deleted');const n=vis();sel=(n[Math.min(i,n.length-1)]||items[0]||{}).id;render();$('#list').focus()}
+function act(a){if(a==='connect')connect(sel);if(a==='cancel')cancel();if(a==='arm'){armed=sel;render()}if(a==='undel'){armed=null;render()}if(a==='del')del();if(a==='new')openNew();if(a==='back'){mode='view';render();$('#list').focus()}if(a==='clear'){q='';$('#q').value='';render()}}
+function openNew(){if(conn&&conn.status==='connecting')return;mode='new';armed=null;render()}
+$('#q').addEventListener('input',e=>{q=e.target.value;armed=null;const v=vis();if(v.length&&!v.some(c=>c.id===sel))sel=v[0].id;render()});
+$('#list').addEventListener('click',e=>{const a=e.target.closest('[data-act]');if(a)return act(a.dataset.act);const h=e.target.closest('[data-g]');if(h){collapsed[h.dataset.g]=!collapsed[h.dataset.g];renderList();return}const r=e.target.closest('.row');if(r){sel=r.dataset.id;armed=null;mode='view';if(conn&&conn.status!=='connecting'&&conn.id!==sel)conn=null;render()}});
+$('#list').addEventListener('dblclick',e=>{const r=e.target.closest('.row');if(r)connect(r.dataset.id)});
+$('#main').addEventListener('click',e=>{const a=e.target.closest('[data-act]');if(a)act(a.dataset.act)});
+$('#main').addEventListener('dblclick',e=>{const t=e.target.closest('[data-table]');if(t)connect(sel,t.dataset.table)});
+$('#main').addEventListener('keydown',e=>{const t=e.target.closest('[data-table]');if(t&&e.key==='Enter'){e.preventDefault();e.stopPropagation();connect(sel,t.dataset.table)}});
+$('#newBtn').addEventListener('click',openNew);
+document.addEventListener('keydown',e=>{
+ const inForm=e.target.closest&&e.target.closest('#nf');
+ if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='n'){e.preventDefault();openNew();return}
+ if(e.key==='Escape'){if(cancel())return;if(armed){armed=null;render();return}if(mode==='new'){act('back');return}if(q)act('clear');return}
+ if(inForm||mode==='new')return;
+ const inQ=e.target.id==='q';
+ if(e.key==='ArrowDown'){e.preventDefault();move(1)}else if(e.key==='ArrowUp'){e.preventDefault();move(-1)}
+ else if(e.key==='Enter'&&!['BUTTON','INPUT'].includes(e.target.tagName)||e.key==='Enter'&&inQ){e.preventDefault();if(!armed)connect(sel)}
+ else if(e.key==='Backspace'&&(!inQ||!q)&&sel&&!(conn&&conn.status==='connecting')&&e.target.type!=='checkbox'){e.preventDefault();armed===sel?del():(armed=sel,render())}
+});
+$('#theme').addEventListener('click',e=>{const d=document.documentElement,l=d.dataset.theme==='dark';d.dataset.theme=l?'light':'dark';e.currentTarget.setAttribute('aria-label','Switch to '+(l?'dark':'light')+' theme')});
+$('#mockEmpty').addEventListener('click',e=>{const on=e.currentTarget.getAttribute('aria-pressed')!=='true';e.currentTarget.setAttribute('aria-pressed',on);clearT();conn=armed=null;mode='view';items=on?[]:SEED.map(x=>({...x,hist:[...x.hist]}));sel=items.find(c=>c.id==='shop-prd')?.id;render()});
+render();$('#list').focus();
+</script>
+</body>
+</html>

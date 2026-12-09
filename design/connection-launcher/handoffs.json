@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "chosen": "01-command-launcher.html",
+  "handoffs": {
+    "01-command-launcher.html": {
+      "status": "sent",
+      "queued": false,
+      "sentAt": "2026-12-09T03:27:27.365Z",
+      "startedAt": null,
+      "implementedAt": null
+    }
+  }
+}
