@@ -258,3 +258,74 @@ async fn several_conditions_combine_with_and() {
     };
     assert_eq!(ids(&mut tx, &view).await, ["4", "2"]);
 }
+
+async fn setup_typed(conn: &mut PgConnection) -> TableRef {
+    for sql in [
+        "CREATE SCHEMA tableshift_test",
+        "CREATE TABLE tableshift_test.typed (id int PRIMARY KEY, flags bit(4), doc json)",
+        "INSERT INTO tableshift_test.typed VALUES \
+            (1, B'1010', '{\"b\": 2, \"a\": 1}'), (2, B'0111', '[1]'), (3, B'1111', '{\"a\": 0}')",
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+    TableRef {
+        schema: "tableshift_test".into(),
+        name: "typed".into(),
+    }
+}
+
+async fn typed_ids(conn: &mut PgConnection, table: &TableRef, view: &RowView) -> Vec<String> {
+    fetch_rows(conn, table, view, 100, 0)
+        .await
+        .unwrap()
+        .rows
+        .into_iter()
+        .map(|row| row[0].clone().unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn bit_columns_match_their_full_value() {
+    let mut conn = PgConnection::connect(&database_url()).await.unwrap();
+    let mut tx = conn.begin().await.unwrap();
+    let typed = setup_typed(&mut tx).await;
+
+    let equals = filter("flags", FilterOp::Equals, "1010");
+    assert_eq!(typed_ids(&mut tx, &typed, &equals).await, vec!["1"]);
+    let not_equals = filter("flags", FilterOp::NotEquals, "1010");
+    assert_eq!(
+        typed_ids(&mut tx, &typed, &not_equals).await,
+        vec!["2", "3"]
+    );
+}
+
+#[tokio::test]
+async fn json_columns_filter_and_sort() {
+    let mut conn = PgConnection::connect(&database_url()).await.unwrap();
+    let mut tx = conn.begin().await.unwrap();
+    let typed = setup_typed(&mut tx).await;
+
+    // Same object, keys in another order and spacing.
+    let equals = filter("doc", FilterOp::Equals, r#"{"a":1,"b":2}"#);
+    assert_eq!(typed_ids(&mut tx, &typed, &equals).await, vec!["1"]);
+    let not_equals = filter("doc", FilterOp::NotEquals, "[1]");
+    assert_eq!(
+        typed_ids(&mut tx, &typed, &not_equals).await,
+        vec!["1", "3"]
+    );
+    let greater = filter("doc", FilterOp::GreaterThan, r#"{"a":0}"#);
+    assert_eq!(typed_ids(&mut tx, &typed, &greater).await, vec!["1"]);
+
+    let sorted = RowView {
+        sort: Some(("doc".into(), SortOrder::Ascending)),
+        filters: Vec::new(),
+    };
+    // jsonb order: arrays before objects, then fewer keys first.
+    assert_eq!(
+        typed_ids(&mut tx, &typed, &sorted).await,
+        vec!["2", "3", "1"]
+    );
+}

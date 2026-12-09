@@ -282,11 +282,13 @@ impl<S: SecretStore> Store<S> {
         Ok(saved)
     }
 
+    /// Removes the password first: if that fails the entry stays listed (and can be
+    /// deleted again), so no password is ever left behind without its entry.
     pub fn delete_connection(&self, id: &str) -> Result<(), String> {
         let mut config = self.file.load()?;
         config.connections.retain(|saved| saved.id != id);
-        self.file.save(&config)?;
-        self.secrets.delete(id)
+        self.secrets.delete(id)?;
+        self.file.save(&config)
     }
 
     /// Form values for a saved connection, with its password from the secret store.

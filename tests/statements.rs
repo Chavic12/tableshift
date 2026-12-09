@@ -105,3 +105,21 @@ fn backslash_escapes_only_count_in_e_strings() {
         [r"SELECT name FROM some WHERE code='\';", "SELECT 2"]
     );
 }
+
+#[test]
+fn nested_block_comments_and_dollars_inside_identifiers_do_not_hide_statements() {
+    assert_eq!(
+        texts("select 1 /* a /* b; */ c; */;\nselect 2"),
+        ["select 1 /* a /* b; */ c; */;", "select 2"]
+    );
+    assert_eq!(
+        texts("select foo$bar$x from t;\nselect 2"),
+        ["select foo$bar$x from t;", "select 2"]
+    );
+}
+
+#[test]
+fn a_dollar_after_a_word_is_part_of_the_identifier_and_an_open_comment_runs_to_the_end() {
+    assert_eq!(statement_ranges("select x$$; delete from t; $$").len(), 3);
+    assert!(statement_ranges("/* a /* b */ delete from t").is_empty());
+}

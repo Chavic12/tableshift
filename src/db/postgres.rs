@@ -67,6 +67,17 @@ pub async fn fetch_rows(
     // Every column reference is qualified with the table alias: a bare name would bind
     // to the `::text` output column of the same name, comparing and sorting as text.
     let qualified = |name: &str| format!("t.{}", quote_ident(name));
+    // The column as compared and sorted, and the type its filter value is cast to.
+    // `bit` without a length means bit(1), so bit(n) compares as `bit varying`; json has
+    // no equality or ordering operators, so it compares and sorts as jsonb.
+    let comparable = |column: &ColumnInfo| match column.base_type.as_str() {
+        "bit" => (qualified(&column.name), "bit varying".to_string()),
+        "json" => (
+            format!("{}::jsonb", qualified(&column.name)),
+            "jsonb".to_string(),
+        ),
+        _ => (qualified(&column.name), column.base_type.clone()),
+    };
 
     // Conditions joined with AND; each value is bound as $3, $4, … in order.
     let mut values = Vec::new();
@@ -74,13 +85,14 @@ pub async fn fetch_rows(
     for filter in &view.filters {
         let column = find(&filter.column)?;
         let col = qualified(&column.name);
+        let (compared, compared_type) = comparable(column);
         let param = format!("${}", values.len() + 3);
-        let cast = || format!("CAST({param} AS {})", column.base_type);
+        let cast = || format!("CAST({param} AS {compared_type})");
         conditions.push(match filter.op {
-            FilterOp::Equals => format!("{col} = {}", cast()),
-            FilterOp::NotEquals => format!("{col} <> {}", cast()),
-            FilterOp::GreaterThan => format!("{col} > {}", cast()),
-            FilterOp::LessThan => format!("{col} < {}", cast()),
+            FilterOp::Equals => format!("{compared} = {}", cast()),
+            FilterOp::NotEquals => format!("{compared} <> {}", cast()),
+            FilterOp::GreaterThan => format!("{compared} > {}", cast()),
+            FilterOp::LessThan => format!("{compared} < {}", cast()),
             FilterOp::Contains => format!("{col}::text ILIKE '%' || {param} || '%' ESCAPE E'\\\\'"),
             FilterOp::IsNull => format!("{col} IS NULL"),
             FilterOp::IsNotNull => format!("{col} IS NOT NULL"),
@@ -105,7 +117,7 @@ pub async fn fetch_rows(
             SortOrder::Ascending => "ASC",
             SortOrder::Descending => "DESC",
         };
-        order.push(format!("{} {direction}", qualified(&column.name)));
+        order.push(format!("{} {direction}", comparable(column).0));
     }
     order.extend(
         info.iter()
@@ -251,8 +263,14 @@ pub struct RowEdit {
 pub enum EditError {
     NoPrimaryKey,
     UnknownColumn(String),
-    KeyLength { given: usize, expected: usize },
+    KeyLength {
+        given: usize,
+        expected: usize,
+    },
     RowNotFound,
+    /// An edited row was missing after this save's deletions ran, so one of them
+    /// (for example through ON DELETE CASCADE) may have removed it.
+    RowRemovedByDelete,
     Database(sqlx::Error),
 }
 
@@ -268,6 +286,11 @@ impl std::fmt::Display for EditError {
             Self::RowNotFound => write!(
                 f,
                 "Row no longer exists or its key changed; no changes were saved"
+            ),
+            Self::RowRemovedByDelete => write!(
+                f,
+                "Row no longer exists: a row deleted in this save may have removed it \
+                 (ON DELETE CASCADE); no changes were saved"
             ),
             Self::Database(err) => write!(f, "{}", super::errors::describe(err)),
         }
@@ -623,7 +646,8 @@ pub struct ChangesResult {
     pub inserted: Vec<Vec<Option<String>>>,
 }
 
-/// Apply updates, then deletes, then inserts in one transaction. Rows are located by
+/// Apply deletes, then updates, then inserts in one transaction, so an update may take
+/// the key of a row deleted in the same save. Rows are located by
 /// primary key and every update or delete must hit exactly one row; any failure rolls
 /// everything back. Values are cast to the column type without its modifier, so the
 /// column assignment enforces length and precision limits instead of truncating.
@@ -677,6 +701,19 @@ pub async fn apply_changes(
 
     // Audited for every statement below: identifiers go through `quote_ident`, type
     // names come from the server's own `format_type`, and every value is bound.
+    for key in &changes.deletes {
+        check_key(key)?;
+        let sql = format!("DELETE FROM {target} WHERE {}", key_condition(0));
+        let mut query = sqlx::query(AssertSqlSafe(sql));
+        for value in key {
+            query = query.bind(value.as_str());
+        }
+        match query.execute(&mut *tx).await?.rows_affected() {
+            1 => result.deleted += 1,
+            _ => return Err(EditError::RowNotFound),
+        }
+    }
+
     for edit in &changes.updates {
         check_key(&edit.key)?;
         if edit.values.is_empty() {
@@ -711,25 +748,16 @@ pub async fn apply_changes(
         // Dropping `tx` on an early return rolls every change back.
         let rows = query.fetch_all(&mut *tx).await?;
         let [row] = rows.as_slice() else {
-            return Err(EditError::RowNotFound);
+            return Err(if changes.deletes.is_empty() {
+                EditError::RowNotFound
+            } else {
+                EditError::RowRemovedByDelete
+            });
         };
         let values = (0..edit.values.len())
             .map(|ix| row.try_get::<Option<String>, _>(ix))
             .collect::<Result<_, _>>()?;
         result.updated.push(values);
-    }
-
-    for key in &changes.deletes {
-        check_key(key)?;
-        let sql = format!("DELETE FROM {target} WHERE {}", key_condition(0));
-        let mut query = sqlx::query(AssertSqlSafe(sql));
-        for value in key {
-            query = query.bind(value.as_str());
-        }
-        match query.execute(&mut *tx).await?.rows_affected() {
-            1 => result.deleted += 1,
-            _ => return Err(EditError::RowNotFound),
-        }
     }
 
     let returning_all = columns

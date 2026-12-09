@@ -12,6 +12,10 @@ fn dollar_tag(bytes: &[u8], i: usize) -> Option<(usize, &[u8])> {
     if bytes.get(i) != Some(&b'$') {
         return None;
     }
+    // A `$` inside an identifier (`foo$bar`) does not open a dollar quote.
+    if i > 0 && (bytes[i - 1].is_ascii_alphanumeric() || matches!(bytes[i - 1], b'_' | b'$')) {
+        return None;
+    }
     let mut j = i + 1;
     while let Some(&b) = bytes.get(j) {
         if b == b'$' {
@@ -50,7 +54,25 @@ pub(crate) fn skip_special(bytes: &[u8], i: usize) -> Option<usize> {
                 .position(|&b| b == b'\n')
                 .map_or(bytes.len(), |p| i + p),
         ),
-        b'/' if bytes.get(i + 1) == Some(&b'*') => Some(find(i + 2, b"*/").unwrap_or(bytes.len())),
+        b'/' if bytes.get(i + 1) == Some(&b'*') => {
+            // Block comments nest in PostgreSQL: /* a /* b */ c */ is one comment.
+            let (mut depth, mut j) = (1, i + 2);
+            while j < bytes.len() {
+                if bytes[j..].starts_with(b"/*") {
+                    depth += 1;
+                    j += 2;
+                } else if bytes[j..].starts_with(b"*/") {
+                    depth -= 1;
+                    j += 2;
+                    if depth == 0 {
+                        return Some(j);
+                    }
+                } else {
+                    j += 1;
+                }
+            }
+            Some(bytes.len())
+        }
         b'\'' if is_escape_string(bytes, i) => {
             // E'…': a backslash escapes the next character, so \' does not close it.
             let mut j = i + 1;
