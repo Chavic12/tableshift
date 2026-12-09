@@ -522,3 +522,31 @@ async fn the_form_reports_an_invalid_port(cx: &mut TestAppContext) {
         Some("Port must be a number between 1 and 65535")
     );
 }
+
+#[test]
+fn preview_uri_emphasizes_user_host_and_database() {
+    use super::preview::uri_emphasis;
+    use tableshift::launcher::connection_target;
+
+    let full = saved("Shop", None);
+    let target = connection_target(&full);
+    let parts: Vec<&str> = uri_emphasis(&target, &full)
+        .into_iter()
+        .map(|range| &target[range])
+        .collect();
+    assert_eq!(parts, ["alice", "db.internal", "shop"]);
+
+    let blank = SavedConnection {
+        host: " ".into(),
+        port: String::new(),
+        user: String::new(),
+        database: String::new(),
+        ..saved("Blank", None)
+    };
+    let target = connection_target(&blank);
+    let parts: Vec<&str> = uri_emphasis(&target, &blank)
+        .into_iter()
+        .map(|range| &target[range])
+        .collect();
+    assert_eq!(parts, ["localhost"]);
+}

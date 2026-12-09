@@ -1,5 +1,7 @@
 //! The preview of the selected saved connection.
 
+use std::ops::Range;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::spinner::Spinner;
@@ -7,7 +9,7 @@ use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use tableshift::launcher;
-use tableshift::store::Environment;
+use tableshift::store::{Environment, SavedConnection};
 
 use super::view::{env_dot, keycap, or_default};
 use super::{ConnectForm, Connecting};
@@ -52,18 +54,27 @@ impl ConnectForm {
             None => h_flex().text_color(muted).child("NO ENVIRONMENT"),
         };
 
+        // Compact key/value rows: a fixed label column in small muted sans, the value
+        // in small monospace (artboard `dl`: 110px column, 8px × 12px gaps).
+        let row = |label: &'static str| {
+            h_flex().gap_3().items_center().child(
+                div()
+                    .w(px(110.))
+                    .flex_none()
+                    .text_size(px(13.))
+                    .text_color(muted)
+                    .child(label),
+            )
+        };
         let detail = |label: &'static str, value: String| {
-            h_flex()
-                .gap_3()
-                .text_sm()
-                .child(div().w(px(96.)).flex_none().text_color(muted).child(label))
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .font_family(theme.mono_font_family.clone())
-                        .child(value),
-                )
+            row(label).child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(12.5))
+                    .font_family(theme.mono_font_family.clone())
+                    .child(value),
+            )
         };
 
         let status = if connecting {
@@ -130,12 +141,18 @@ impl ConnectForm {
         let connect_id = saved.id.clone();
         let delete_id = saved.id.clone();
         let edit = saved.clone();
+        // Pinned to the bottom of the pane, with the pane's own padding.
         let actions = h_flex()
-            .gap_2()
+            .flex_none()
+            .px_6()
             .pt_2()
+            .pb(px(22.))
+            .gap_2()
+            .items_center()
             .child(
                 Button::new("preview-connect")
                     .flex_1()
+                    .h(px(44.))
                     .map(|button| {
                         if production {
                             button.danger().label("Connect to production")
@@ -186,24 +203,27 @@ impl ConnectForm {
                     .min_h_0()
                     .overflow_y_scroll()
                     .px_6()
-                    .py_5()
-                    .gap_5()
+                    .pt(px(22.))
+                    .pb_2()
+                    .gap(px(18.))
                     .child(
                         v_flex()
-                            .gap_1()
+                            .gap_2()
                             .child(tag.text_xs().font_weight(FontWeight::SEMIBOLD))
                             .child(
                                 div()
                                     .text_2xl()
+                                    .line_height(relative(1.2))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(saved.name.clone()),
                             )
                             .child(
                                 div()
-                                    .text_sm()
+                                    .text_size(px(13.))
+                                    .line_height(relative(1.5))
                                     .text_color(muted)
                                     .font_family(theme.mono_font_family.clone())
-                                    .child(launcher::connection_target(&saved)),
+                                    .child(connection_uri(&saved, cx)),
                             ),
                     )
                     .child(
@@ -213,14 +233,72 @@ impl ConnectForm {
                             .child(detail("Port", or_default(&saved.port, "5432").into()))
                             .child(detail("User", saved.user.clone()))
                             .child(detail("Database", saved.database.clone()))
-                            .child(detail(
-                                "Password",
-                                "Only in the macOS Keychain, if one was saved".into(),
-                            )),
+                            // The preview never reads the Keychain, so it only says where a
+                            // saved password lives.
+                            .child(
+                                row("Password").child(
+                                    div()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_size(px(13.))
+                                        .text_color(muted)
+                                        .child("Kept in the macOS Keychain"),
+                                ),
+                            ),
                     )
-                    .children(status)
-                    .child(actions),
+                    .children(status),
             )
+            .child(actions)
             .into_any_element()
     }
+}
+
+/// `postgres://user@host:port/db` in small monospace: scheme, punctuation and port
+/// muted; user, host and database in the normal foreground (artboard `.uri b`).
+fn connection_uri(saved: &SavedConnection, cx: &App) -> StyledText {
+    let theme = cx.theme();
+    let target = launcher::connection_target(saved);
+    let emphasis = HighlightStyle {
+        color: Some(theme.foreground),
+        font_weight: Some(FontWeight::MEDIUM),
+        ..Default::default()
+    };
+    let highlights = uri_emphasis(&target, saved)
+        .into_iter()
+        .map(|range| (range, emphasis))
+        .collect::<Vec<_>>();
+    StyledText::new(target).with_highlights(highlights)
+}
+
+/// Byte ranges of the user, host and database inside `target`, located from the
+/// fields that built it; nothing is emphasized if the shape is not the expected one.
+pub(super) fn uri_emphasis(target: &str, saved: &SavedConnection) -> Vec<Range<usize>> {
+    let mut ranges = Vec::new();
+    let Some(rest) = target.strip_prefix("postgres://") else {
+        return ranges;
+    };
+    let mut at = target.len() - rest.len();
+    let mut rest = rest;
+    let user = saved.user.trim();
+    if !user.is_empty() {
+        let Some(after) = rest.strip_prefix(user).and_then(|r| r.strip_prefix('@')) else {
+            return Vec::new();
+        };
+        ranges.push(at..at + user.len());
+        at += user.len() + 1;
+        rest = after;
+    }
+    let host = or_default(&saved.host, "localhost");
+    if !rest.starts_with(host) {
+        return Vec::new();
+    }
+    ranges.push(at..at + host.len());
+    let database = saved.database.trim();
+    if !database.is_empty() {
+        if !rest.ends_with(&format!("/{database}")) {
+            return Vec::new();
+        }
+        ranges.push(target.len() - database.len()..target.len());
+    }
+    ranges
 }

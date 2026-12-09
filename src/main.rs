@@ -1439,6 +1439,8 @@ impl Root {
             let form = form.read(cx);
             (form.form_title(), form.accent_environment(cx))
         };
+        // Laid over the bar's bottom border across the whole window width; inside the
+        // TitleBar it would start after the traffic-light padding.
         let stripe = environment.map(|environment| {
             div()
                 .absolute()
@@ -1448,39 +1450,42 @@ impl Root {
                 .h(px(2.))
                 .bg(env_style::color(environment, cx))
         });
-        TitleBar::new()
-            .children(stripe)
-            .child(
-                h_flex()
-                    .flex_1()
-                    .pr_2()
-                    .child(div().flex_1())
-                    .child(
-                        h_flex()
-                            .gap_1()
-                            .text_xs()
-                            .child(div().font_weight(FontWeight::SEMIBOLD).child("tableshift"))
-                            .child(
-                                div()
-                                    .text_color(muted)
-                                    .child(format!("— {}", form_title.unwrap_or("Connect"))),
-                            ),
-                    )
-                    .child(
-                        h_flex().flex_1().justify_end().child(
-                            Button::new("toggle-theme")
-                                .ghost()
-                                .xsmall()
-                                .icon(Icon::new(if cx.theme().is_dark() {
-                                    IconName::Sun
-                                } else {
-                                    IconName::Moon
-                                }))
-                                .tooltip(theme_mode::toggle_label(cx))
-                                .on_click(|_, window, cx| theme_mode::toggle(window, cx)),
+        let bar = TitleBar::new().child(
+            h_flex()
+                .flex_1()
+                .pr_2()
+                .child(div().flex_1())
+                .child(
+                    h_flex()
+                        .gap_1()
+                        .text_xs()
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child("tableshift"))
+                        .child(
+                            div()
+                                .text_color(muted)
+                                .child(format!("— {}", form_title.unwrap_or("Connect"))),
                         ),
+                )
+                .child(
+                    h_flex().flex_1().justify_end().child(
+                        Button::new("toggle-theme")
+                            .ghost()
+                            .xsmall()
+                            .icon(Icon::new(if cx.theme().is_dark() {
+                                IconName::Sun
+                            } else {
+                                IconName::Moon
+                            }))
+                            .tooltip(theme_mode::toggle_label(cx))
+                            .on_click(|_, window, cx| theme_mode::toggle(window, cx)),
                     ),
-            )
+                ),
+        );
+        div()
+            .flex_none()
+            .relative()
+            .child(bar)
+            .children(stripe)
             .into_any_element()
     }
 }

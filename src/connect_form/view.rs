@@ -251,7 +251,7 @@ impl ConnectForm {
         let row = h_flex()
             .id(("launcher-row", position))
             .px_2p5()
-            .py_2()
+            .py(px(9.))
             .gap_3()
             .rounded_lg()
             .border_1()
@@ -357,7 +357,9 @@ impl ConnectForm {
         let select_id = id.clone();
         row.cursor_pointer()
             .when(is_selected, |el| {
-                el.bg(theme.secondary).border_color(theme.border)
+                // Artboard `--sel` plus a `--border-strong` outline, as on the active chip.
+                el.bg(theme.secondary)
+                    .border_color(theme.muted_foreground.opacity(0.35))
             })
             .when(!is_selected, |el| {
                 el.hover(|el| el.bg(theme.secondary.opacity(0.5)))
